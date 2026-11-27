@@ -5,6 +5,8 @@ import { Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/
 import { formatCurrency, formatDate, todayLocalDateStr } from '@/lib/helpers';
 import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
 import FinancialYearSummary from './FinancialYearSummary';
+import ProcedureCountsInput from './ProcedureCountsInput';
+import { emptyProcedureCounts, procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError, procedureSummary } from '@/lib/procedureCounts';
 import { IndianRupee, TrendingUp, Building2, Calendar, Plus, X, Trash2, Pencil, Activity, Receipt } from 'lucide-react';
 
 export default function Revenue() {
@@ -40,6 +42,8 @@ export default function Revenue() {
   const [entryFeesGen, setEntryFeesGen] = useState('');
   const [entryFeesRec, setEntryFeesRec] = useState('');
   const [entryNotes, setEntryNotes] = useState('');
+  const [entryProcs, setEntryProcs] = useState(emptyProcedureCounts());
+  const [entryHadCounts, setEntryHadCounts] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
 
   // Payment form state
@@ -191,11 +195,15 @@ export default function Revenue() {
       setEntryFeesGen(entry.fees_generated.toString());
       setEntryFeesRec(entry.fees_received.toString());
       setEntryNotes(entry.notes || '');
+      setEntryProcs(procedureCountsFromEntry(entry));
+      setEntryHadCounts(entryHasCountColumns(entry));
     } else {
       setEditingEntryId(null);
       setEntryHospital('');
       setEntryDate(new Date().toISOString().split('T')[0]);
       setEntryOp(''); setEntryIp(''); setEntryFeesGen(''); setEntryFeesRec(''); setEntryNotes('');
+      setEntryProcs(emptyProcedureCounts());
+      setEntryHadCounts(false);
     }
     setEntryError(null);
     setShowEntryForm(true);
@@ -205,6 +213,8 @@ export default function Revenue() {
     e.preventDefault();
     setEntryError(null);
     if (!entryHospital) { setEntryError('Please select a hospital.'); return; }
+    const procErr = validateProcedureCounts(entryProcs);
+    if (procErr) { setEntryError(procErr); return; }
     const payload = {
       hospital_id: entryHospital,
       entry_date: entryDate,
@@ -214,6 +224,7 @@ export default function Revenue() {
       fees_generated: parseFloat(entryFeesGen) || 0,
       fees_received: parseFloat(entryFeesRec) || 0,
       notes: entryNotes,
+      ...procedureCountsPayload(entryProcs, entryHadCounts),
     };
     let result;
     if (editingEntryId) {
@@ -221,7 +232,7 @@ export default function Revenue() {
     } else {
       result = await supabase.from('monthly_entries').insert(payload);
     }
-    if (result.error) { setEntryError(result.error.message); return; }
+    if (result.error) { setEntryError(friendlyCountError(result.error.message)); return; }
     setShowEntryForm(false);
     load();
   };
@@ -517,6 +528,7 @@ export default function Revenue() {
                   <th className="px-3 py-2 font-medium">Hospital</th>
                   <th className="px-3 py-2 font-medium">OP</th>
                   <th className="px-3 py-2 font-medium">IP</th>
+                  <th className="px-3 py-2 font-medium">Procedures</th>
                   <th className="px-3 py-2 font-medium">Fees Gen.</th>
                   <th className="px-3 py-2 font-medium">Fees Rec.</th>
                   <th className="px-3 py-2 font-medium">Notes</th>
@@ -530,6 +542,7 @@ export default function Revenue() {
                     <td className="px-3 py-2.5 font-medium text-slate-700">{me.hospital?.name || '—'}</td>
                     <td className="px-3 py-2.5 text-slate-600">{me.op_patients}</td>
                     <td className="px-3 py-2.5 text-slate-600">{me.ip_patients}</td>
+                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{procedureSummary(me) || '—'}</td>
                     <td className="px-3 py-2.5 text-slate-600">{formatCurrency(me.fees_generated)}</td>
                     <td className="px-3 py-2.5 text-emerald-600 font-medium">{formatCurrency(me.fees_received)}</td>
                     <td className="px-3 py-2.5 text-slate-400 max-w-xs truncate">{me.notes || '—'}</td>
@@ -843,6 +856,7 @@ export default function Revenue() {
                   />
                 </div>
               </div>
+              <ProcedureCountsInput idPrefix="rev-entry" value={entryProcs} onChange={setEntryProcs} />
               <div>
                 <label htmlFor="rev-entry-notes" className="block text-sm font-medium text-slate-600 mb-1.5">Notes</label>
                 <input

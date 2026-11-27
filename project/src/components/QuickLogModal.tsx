@@ -7,6 +7,8 @@ import { getColSummary, redeemableOn } from '@/lib/col';
 import { AttendanceChoiceState, attendanceToChoiceState, buildAttendanceFields, validateAttendanceChoice } from '@/lib/attendance';
 import AttendanceStatusPicker from './AttendanceStatusPicker';
 import { X, Zap, AlertCircle } from 'lucide-react';
+import ProcedureCountsInput from './ProcedureCountsInput';
+import { emptyProcedureCounts, procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError } from '@/lib/procedureCounts';
 
 const LAST_HOSPITAL_KEY = 'quickLogHospital';
 
@@ -35,6 +37,8 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
   const [feesGen, setFeesGen] = useState('');
   const [feesRec, setFeesRec] = useState('');
   const [notes, setNotes] = useState('');
+  const [procs, setProcs] = useState(emptyProcedureCounts());
+  const [hadCounts, setHadCounts] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +51,8 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
       setFeesGen(data?.fees_generated ? String(data.fees_generated) : '');
       setFeesRec(data?.fees_received ? String(data.fees_received) : '');
       setNotes(data?.notes || '');
+      setProcs(procedureCountsFromEntry(data));
+      setHadCounts(entryHasCountColumns(data));
     });
   }, [hospitalId, date, attendance]);
 
@@ -56,7 +62,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const invalid = validateAttendanceChoice(attState);
+    const invalid = validateAttendanceChoice(attState) || validateProcedureCounts(procs);
     if (invalid) { setError(invalid); return; }
     setSaving(true);
     const { error: attErr } = await supabase.from('attendance').upsert(
@@ -68,7 +74,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
       setError(attErr.code === '23505' ? 'That COL credit is already used by another leave.' : attErr.message);
       return;
     }
-    const hasNumbers = [op, opinion, feesGen, feesRec].some((v) => v.trim() !== '') || notes.trim() !== '';
+    const hasNumbers = [op, opinion, feesGen, feesRec, procs.total].some((v) => v.trim() !== '') || notes.trim() !== '';
     if (hasNumbers) {
       const { error: entryErr } = await supabase.from('monthly_entries').upsert({
         user_id: userId,
@@ -80,8 +86,9 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
         fees_generated: parseFloat(feesGen) || 0,
         fees_received: parseFloat(feesRec) || 0,
         notes,
+        ...procedureCountsPayload(procs, hadCounts),
       }, { onConflict: 'hospital_id,entry_date' });
-      if (entryErr) { setSaving(false); setError(entryErr.message); return; }
+      if (entryErr) { setSaving(false); setError(friendlyCountError(entryErr.message)); return; }
     }
     try { localStorage.setItem(LAST_HOSPITAL_KEY, hospitalId); } catch { /* storage unavailable */ }
     setSaving(false);
@@ -125,6 +132,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
             {num('ql-fees-rec', 'Fees received (₹)', feesRec, setFeesRec, '0.01')}
           </div>
         )}
+        {attState.choice === 'duty' && <ProcedureCountsInput idPrefix="ql" value={procs} onChange={setProcs} />}
 
         {error && <p className="text-sm text-red-600 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> {error}</p>}
         <button type="submit" disabled={saving || !hospitalId} className="w-full py-3 rounded-xl bg-sky-600 text-white font-semibold hover:bg-sky-700 transition disabled:opacity-50">

@@ -23,6 +23,8 @@ import GovHolidays from './GovHolidays';
 import MissingDaysModal from './MissingDaysModal';
 import LeaveBalance from './LeaveBalance';
 import ClassCalendar from './ClassCalendar';
+import ProcedureCountsInput from './ProcedureCountsInput';
+import { emptyProcedureCounts, procedureCountsPayload, validateProcedureCounts, friendlyCountError } from '@/lib/procedureCounts';
 import { useUserSettings } from '@/lib/leaveBalance';
 
 const MONTHS = [
@@ -115,6 +117,7 @@ export default function Hospitals() {
   const [eFeesGen, setEFeesGen] = useState('');
   const [eFeesRec, setEFeesRec] = useState('');
   const [eNotes, setENotes] = useState('');
+  const [eProcs, setEProcs] = useState(emptyProcedureCounts());
 
   const load = async () => {
     const [{ data: h }, { data: me }, { data: att }, { data: pts }, { data: cls }, { data: pay }, { data: sur }, { data: rt }, hol] = await Promise.all([
@@ -157,7 +160,7 @@ export default function Hospitals() {
   const resetEntryForm = () => {
     setEditingId(null);
     setEHospital(''); setEDate(new Date().toISOString().split('T')[0]);
-    setEOp(''); setEOpinion(''); setEFeesGen(''); setEFeesRec(''); setENotes('');
+    setEOp(''); setEOpinion(''); setEFeesGen(''); setEFeesRec(''); setENotes(''); setEProcs(emptyProcedureCounts());
     setError(null);
   };
 
@@ -190,6 +193,8 @@ export default function Hospitals() {
     e.preventDefault();
     setError(null);
     if (!eHospital) { setError('Please select a hospital.'); return; }
+    const procErr = validateProcedureCounts(eProcs);
+    if (procErr) { setError(procErr); return; }
     const payload = {
       hospital_id: eHospital,
       entry_date: eDate,
@@ -199,15 +204,16 @@ export default function Hospitals() {
       fees_generated: parseFloat(eFeesGen) || 0,
       fees_received: parseFloat(eFeesRec) || 0,
       notes: eNotes,
+      ...procedureCountsPayload(eProcs, false),
     };
     if (editingId) {
       const { error } = await supabase.from('monthly_entries').update(payload).eq('id', editingId);
-      if (error) { setError(error.message); return; }
+      if (error) { setError(friendlyCountError(error.message)); return; }
     } else {
       const { error } = await supabase.from('monthly_entries').upsert(payload, {
         onConflict: 'hospital_id,entry_date',
       });
-      if (error) { setError(error.message); return; }
+      if (error) { setError(friendlyCountError(error.message)); return; }
     }
     if (user) {
       const { created, id } = await ensurePresentAttendance(user.id, eHospital, eDate);
@@ -920,6 +926,7 @@ export default function Hospitals() {
                 <input id="entry-fees-rec" name="feesReceived" type="number" step="0.01" value={eFeesRec} onChange={(e) => setEFeesRec(e.target.value)} className="form-input" placeholder="0" />
               </div>
             </div>
+            <ProcedureCountsInput idPrefix="entry" value={eProcs} onChange={setEProcs} />
             <div>
               <label htmlFor="entry-notes" className="block text-sm font-medium text-slate-600 mb-1.5">Notes</label>
               <input id="entry-notes" name="notes" type="text" value={eNotes} onChange={(e) => setENotes(e.target.value)} className="form-input" placeholder="Optional..." />

@@ -6,6 +6,8 @@ import { getColSummary, redeemableOn } from '@/lib/col';
 import { ColContext } from '@/lib/holidays';
 import { AttendanceChoiceState, attendanceToChoiceState, validateAttendanceChoice, buildAttendanceFields } from '@/lib/attendance';
 import AttendanceStatusPicker from './AttendanceStatusPicker';
+import ProcedureCountsInput from './ProcedureCountsInput';
+import { procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError } from '@/lib/procedureCounts';
 import { X } from 'lucide-react';
 
 interface Props {
@@ -30,6 +32,7 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
   const [opinion, setOpinion] = useState(existingEntry?.opinion_patients?.toString() || '');
   const [feesGen, setFeesGen] = useState(existingEntry?.fees_generated?.toString() || '');
   const [feesRec, setFeesRec] = useState(existingEntry?.fees_received?.toString() || '');
+  const [procs, setProcs] = useState(() => procedureCountsFromEntry(existingEntry));
   const [recordAttendance, setRecordAttendance] = useState(!!existingAttendance);
   const [attState, setAttState] = useState<AttendanceChoiceState>(attendanceToChoiceState(existingAttendance));
   const [saving, setSaving] = useState(false);
@@ -41,6 +44,8 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const procErr = validateProcedureCounts(procs);
+    if (procErr) { setError(procErr); return; }
     setSaving(true);
 
     const entryPayload = {
@@ -53,9 +58,10 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
       fees_generated: parseFloat(feesGen) || 0,
       fees_received: parseFloat(feesRec) || 0,
       notes: existingEntry?.notes || '',
+      ...procedureCountsPayload(procs, entryHasCountColumns(existingEntry)),
     };
     const { error: entryError } = await supabase.from('monthly_entries').upsert(entryPayload, { onConflict: 'hospital_id,entry_date' });
-    if (entryError) { setError(entryError.message); setSaving(false); return; }
+    if (entryError) { setError(friendlyCountError(entryError.message)); setSaving(false); return; }
 
     if (recordAttendance) {
       const validationError = validateAttendanceChoice(attState);
@@ -106,6 +112,7 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
               <input type="number" step="0.01" value={feesRec} onChange={(e) => setFeesRec(e.target.value)} className="form-input" placeholder="0" />
             </div>
           </div>
+          <ProcedureCountsInput idPrefix="edit-day" value={procs} onChange={setProcs} />
           <p className="text-xs text-slate-400">IP count isn't editable here — it's derived from individually tracked IP patient records (see Patient Details).</p>
 
           <div className="pt-3 border-t border-slate-100">

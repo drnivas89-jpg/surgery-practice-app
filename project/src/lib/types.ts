@@ -162,6 +162,11 @@ export interface MonthlyEntry {
   opinion_patients: number;
   fees_generated: number;
   fees_received: number;
+  // Optional: absent until the 20261127 migration has been applied.
+  procedures_major?: number;
+  procedures_minor?: number;
+  procedures_bedside?: number;
+  procedures_endoscopy?: number;
   notes: string;
   created_at: string;
   hospital?: Hospital;

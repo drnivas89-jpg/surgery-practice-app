@@ -85,6 +85,7 @@ export default function HospitalDailyTable({ rows, onEditDate, onDeleteDate }: P
                 <th className="px-3 py-2.5 font-medium text-right">IP</th>
                 <th className="px-3 py-2.5 font-medium text-right">Opinions</th>
                 <th className="px-3 py-2.5 font-medium text-right">Surgeries</th>
+                <th className="px-3 py-2.5 font-medium">Procedures</th>
                 <th className="px-3 py-2.5 font-medium text-right">Fees Gen.</th>
                 <th className="px-3 py-2.5 font-medium text-right">Fees Rec.</th>
                 <th className="px-3 py-2.5 font-medium text-right">Pending</th>
@@ -129,6 +130,7 @@ export default function HospitalDailyTable({ rows, onEditDate, onDeleteDate }: P
                     <td className="px-3 py-2.5 text-right text-slate-600">{r.ipCount}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600">{r.opinionCount}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600">{r.surgeriesCount}</td>
+                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{r.entryProcedures || '—'}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600">{formatCurrency(r.feesGenerated)}</td>
                     <td className="px-3 py-2.5 text-right text-emerald-600 font-medium">{formatCurrency(r.feesReceived)}</td>
                     <td className={`px-3 py-2.5 text-right font-medium ${r.pendingFees > 0 ? 'text-red-600' : 'text-slate-400'}`}>{formatCurrency(r.pendingFees)}</td>

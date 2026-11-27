@@ -3,6 +3,7 @@ import { getColSummary } from './col';
 import { ColContext, EMPTY_COL_CONTEXT } from './holidays';
 import { dutyKindOf, DUTY_KIND_OPTIONS } from './attendance';
 import { buildMonthlyFeeTally, sumFeeTally } from './fees';
+import { procedureSummary, totalProcedures } from './procedureCounts';
 
 export const SURGERY_CATEGORIES = ['Major', 'Minor', 'Bedside', 'Endoscopy', 'Others'] as const;
 export type SurgeryCategory = typeof SURGERY_CATEGORIES[number];
@@ -71,6 +72,8 @@ export interface DailyRow {
   ipCount: number;
   opinionCount: number;
   surgeriesCount: number;
+  /** Procedure numbers typed on the daily entry, e.g. "3 (Major 1, Minor 2)"; '' when none. */
+  entryProcedures: string;
   feesGenerated: number;
   feesReceived: number;
   pendingFees: number;
@@ -254,7 +257,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
         const dayFeesReceived = (d.entry?.fees_received || 0) + d.payments.reduce((s, p) => s + p.amount, 0)
           + d.revenueTxns.reduce((s, rt) => s + rt.amount_received, 0);
         const hasAnyRecord = d.attendance.length > 0 || !!d.entry || d.patients.length > 0 || d.surgeries.length > 0 || d.payments.length > 0 || d.revenueTxns.length > 0;
-        const isZeroActivity = attendanceStatusLabel === 'Duty' && dayOp === 0 && dayIp === 0 && dayOpinion === 0;
+        const isZeroActivity = attendanceStatusLabel === 'Duty' && dayOp === 0 && dayIp === 0 && dayOpinion === 0 && totalProcedures(d.entry) === 0;
         return {
           date: d.date,
           hospitalName: h.name,
@@ -265,6 +268,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
           ipCount: dayIp,
           opinionCount: dayOpinion,
           surgeriesCount: daySurgeries,
+          entryProcedures: procedureSummary(d.entry),
           feesGenerated: dayFeesGenerated,
           feesReceived: dayFeesReceived,
           pendingFees: dayFeesGenerated - dayFeesReceived,
