@@ -14,7 +14,7 @@ import { View } from './Layout';
 import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal';
 import {
   Calendar, AlertTriangle, Zap, IndianRupee, Users, Activity, GraduationCap, ChevronLeft, ChevronRight, ArrowRight, Plane,
-  PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, PenLine,
+  PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, Camera, PenLine,
 } from 'lucide-react';
 
 interface DashboardProps {
@@ -47,6 +47,7 @@ const ALERT_ICON: Record<DashboardAlert['kind'], typeof Zap> = {
   holiday: PartyPopper,
   hpe_awaiting: FlaskConical,
   grade_due: ClipboardCheck,
+  photos_pending: Camera,
   backup: DatabaseBackup,
 };
 
@@ -63,6 +64,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [surgeries, setSurgeries] = useState<Surgery[]>([]);
+  const [photosPending, setPhotosPending] = useState<{ inbox: number; reviewCases: number } | undefined>();
   const [monthlyEntries, setMonthlyEntries] = useState<MonthlyEntry[]>([]);
   const [revenueTransactions, setRevenueTransactions] = useState<RevenueTransaction[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
@@ -94,6 +96,11 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         supabase.from('follow_ups').select('patient_id, findings, report_image_paths').eq('type', 'biopsy'),
       ]);
       setHpeRecords(hpe || []);
+      // Works before the case_photos migration too: an error just means no alert.
+      supabase.from('case_photos').select('surgery_id').eq('status', 'pending').then(({ data, error }) => {
+        if (error || !data) return;
+        setPhotosPending({ inbox: data.filter((r) => !r.surgery_id).length, reviewCases: new Set(data.filter((r) => r.surgery_id).map((r) => r.surgery_id)).size });
+      });
       setPatients(p || []);
       setHospitals(h || []);
       setPayments(pay || []);
@@ -163,9 +170,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       const ungraded = surgeries.some((s) => 'clavien_dindo' in s)
         ? surgeries.filter((s) => !s.clavien_dindo).map((s) => ({ patientName: patientById.get(s.patient_id)?.patient_name || 'Unknown', surgeryDate: s.surgery_date }))
         : [];
-      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, lastBackup });
+      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup });
     },
-    [todayStr, col, patients, colContext, hpeRecords, surgeries, lastBackup]
+    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup]
   ).filter((a) => !dismissed.includes(alertKey(a)));
   const dismissAlert = (a: DashboardAlert) => {
     const next = [...dismissed, alertKey(a)];
@@ -176,6 +183,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     if (a.kind === 'col_expiring') setColDetail('available');
     else if (a.kind === 'holiday') onNavigate('hospitals');
     else if (a.kind === 'hpe_awaiting' || a.kind === 'grade_due') onNavigate('patients');
+    else if (a.kind === 'photos_pending') onNavigate('photos');
     else if (a.kind === 'backup') setShowBackup(true);
     else document.getElementById('followups')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };

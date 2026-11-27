@@ -12,7 +12,7 @@ export const BACKUP_REMINDER_DAYS = 30;
 export const GRADE_DUE_DAYS = 30;
 export const GRADE_LOOKBACK_DAYS = 90;
 
-export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'backup';
+export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'photos_pending' | 'backup';
 export type AlertTone = 'rose' | 'amber' | 'sky';
 
 export interface DashboardAlert {
@@ -55,13 +55,15 @@ export interface AlertSources {
   hpeAwaiting?: { patientName: string; surgeryDate: string | null }[];
   /** Surgeries with no Clavien–Dindo grade yet (pass [] when the column doesn't exist). */
   ungraded?: { patientName: string; surgeryDate: string | null }[];
+  /** Case photos not yet approved: unassigned (inbox) and assigned cases awaiting review. */
+  photosPending?: { inbox: number; reviewCases: number };
   /** yyyy-mm-dd of the last backup taken on this device, or null. */
   lastBackup?: string | null;
 }
 
 // Computed fresh on every Dashboard load — nothing is stored, so alerts
 // always reflect the current data and disappear once the cause is fixed.
-export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], lastBackup }: AlertSources): DashboardAlert[] {
+export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup }: AlertSources): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   // COL credits about to be wasted, soonest first.
@@ -152,6 +154,20 @@ export function buildDashboardAlerts({ today, availableCredits, patients, colCon
       tone: 'sky',
       title: `${plural(gradeDue.length, 'case')} due for 30-day outcome`,
       detail: `${shown}${gradeDue.length > 3 ? ` +${gradeDue.length - 3} more` : ''} — record the complication grade (Clavien–Dindo) when you edit the surgery.`,
+    });
+  }
+
+  if (photosPending && (photosPending.inbox > 0 || photosPending.reviewCases > 0)) {
+    const parts = [
+      photosPending.reviewCases > 0 && `${plural(photosPending.reviewCases, 'case')} waiting for review`,
+      photosPending.inbox > 0 && `${plural(photosPending.inbox, 'photo')} not yet assigned to a case`,
+    ].filter(Boolean);
+    alerts.push({
+      id: 'photos_pending',
+      kind: 'photos_pending',
+      tone: 'amber',
+      title: photosPending.reviewCases > 0 ? `${plural(photosPending.reviewCases, 'photo case')} waiting for review` : 'New case photos to sort',
+      detail: `${parts.join(' · ')}. Nothing is archived until you approve it.`,
     });
   }
 

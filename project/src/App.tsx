@@ -10,6 +10,7 @@ const Dashboard = lazy(() => import('@/components/Dashboard'));
 const Patients = lazy(() => import('@/components/Patients'));
 const Hospitals = lazy(() => import('@/components/Hospitals'));
 const Revenue = lazy(() => import('@/components/Revenue'));
+const CasePhotos = lazy(() => import('@/components/CasePhotos'));
 const Reports = lazy(() => import('@/components/Reports'));
 const ConsentProformas = lazy(() => import('@/components/ConsentProformas'));
 const SurgicalLogbook = lazy(() => import('@/components/SurgicalLogbook'));
@@ -58,6 +59,7 @@ function AppContent() {
         {view === 'col' && <COLDashboard />}
         {view === 'sharing' && <Sharing />}
         {view === 'publications' && <Publications />}
+        {view === 'photos' && <CasePhotos />}
       </Suspense>
     </Layout>
   );

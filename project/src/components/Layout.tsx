@@ -1,13 +1,13 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone, Camera } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
 import { useOnline } from '@/lib/offline';
 import RecycleBinModal from './RecycleBinModal';
 import SearchPalette from './SearchPalette';
 import BackupModal from './BackupModal';
 
-export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications';
+export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos';
 
 interface LayoutProps {
   current: View;
@@ -32,6 +32,7 @@ const navSections: NavSection[] = [
       { id: 'patients', label: 'Surgical Cases', icon: Users },
       { id: 'hospitals', label: 'Hospitals', icon: Building2 },
       { id: 'logbook', label: 'Surgical Logbook', icon: ClipboardList },
+      { id: 'photos', label: 'Case Photos', icon: Camera },
       { id: 'consent', label: 'Consent Proformas', icon: FileText },
     ],
   },
