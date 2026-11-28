@@ -16,3 +16,14 @@
 */
 
 ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS cloud_copies jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+/*
+  # HPE report photos
+
+  New photo stage 'hpe_report': a photographed histopathology report. On
+  approval it is attached to the patient's HPE record (follow_ups) and its
+  report number / diagnosis are filled in if empty.
+*/
+ALTER TABLE case_photos DROP CONSTRAINT IF EXISTS case_photos_stage_check;
+ALTER TABLE case_photos ADD CONSTRAINT case_photos_stage_check
+  CHECK (stage IS NULL OR stage IN ('pre_op', 'intra_op', 'specimen', 'post_op', 'follow_up', 'op_note', 'hpe_report'));

@@ -9,6 +9,7 @@ const CASE_CATEGORIES: { value: ProcedureCategory; label: string; hint: string; 
   { value: 'Major', label: 'Major', hint: 'Theatre, GA / spinal', active: 'border-violet-500 bg-violet-50' },
   { value: 'Minor', label: 'Minor', hint: 'Minor OT, local / day-care', active: 'border-sky-500 bg-sky-50' },
   { value: 'Bedside', label: 'Bedside', hint: 'Ward / bedside procedure', active: 'border-emerald-500 bg-emerald-50' },
+  { value: 'Endoscopy', label: 'Endoscopy', hint: 'UGI scopy, colonoscopy, ERCP…', active: 'border-amber-500 bg-amber-50' },
 ];
 
 interface SurgicalCaseFormProps {
@@ -129,7 +130,7 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
     if (!name.trim()) { setError('Please enter the patient name.'); return; }
     if (!hospitalId) { setError('Please select the hospital where the surgery was done.'); return; }
     if (!surgeryDate) { setError('Please enter the date of surgery.'); return; }
-    if (!category) { setError('Please choose Major, Minor or Bedside.'); return; }
+    if (!category) { setError('Please choose Major, Minor, Bedside or Endoscopy.'); return; }
     if (!procedureName.trim()) { setError('Please enter the procedure name.'); return; }
     if (hpeStatus === 'received' && !hpeReport.trim() && existingHpeImages.length === 0 && newHpeImages.length === 0) {
       setError('Enter the HPE report or attach a scan — or choose "Sent – awaiting report".');
@@ -290,7 +291,7 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
           </div>
           <div>
             <p className="form-label">Type of Surgery *</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {categoryOptions.map((c) => (
                 <button
                   key={c.value}

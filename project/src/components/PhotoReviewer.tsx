@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, Loader2, RotateCw, Square, Trash2, X, AlertTriangle } from 'lucide-react';
-import { approvePhoto, CasePhoto, CaseSurgery, updatePhotos } from '@/lib/casePhotos';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, FileText, FlaskConical, Loader2, RotateCw, Square, Trash2, X, AlertTriangle } from 'lucide-react';
+import { looksLikeHpe, noteMatchesPatient, ParsedHpe, parseHpeReport, parseOperativeNote, Proposal, proposeCaseUpdates } from '@/lib/opNote';
+import NoteUpdateSheet from './NoteUpdateSheet';
+import { approvePhoto, attachHpeReport, CasePhoto, CaseSurgery, updateCaseFields, updatePhotos } from '@/lib/casePhotos';
 import { boxFromDrag, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage, suggestRedactions } from '@/lib/casePhotoModel';
 import { ClinicalPhotos, isNativeApp } from '@/lib/native';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
@@ -12,12 +14,14 @@ interface Props {
   urls: Record<string, string>;
   onClose: () => void;
   onApproved: () => void;
+  /** The case record was changed from an operative note — reload it. */
+  onCaseUpdated?: () => void;
 }
 
 // Mandatory review before anything is archived. Every photo must be opened;
 // the doctor draws black/blur boxes over identifiers, sets the stage, then
 // approves the whole case in one tap.
-export default function PhotoReviewer({ surgery, caseName, photos: initial, urls, onClose, onApproved }: Props) {
+export default function PhotoReviewer({ surgery, caseName, photos: initial, urls, onClose, onApproved, onCaseUpdated }: Props) {
   const [photos, setPhotos] = useState(initial);
   const [index, setIndex] = useState(0);
   const [mode, setMode] = useState<RedactBox['mode']>('black');
@@ -77,6 +81,23 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
   // Android app: on-device face/text detection pre-marks likely identifiers
   // once per photo. Runs on the rotated preview so boxes line up exactly.
   const [detecting, setDetecting] = useState(false);
+  // Text read from each photo during this review (kept in memory only, never saved).
+  const [noteText, setNoteText] = useState<Record<string, string>>({});
+  const [showNoteSheet, setShowNoteSheet] = useState(false);
+  /** Case fields filled automatically from each operative-note photo. */
+  const [autoFilled, setAutoFilled] = useState<Record<string, Proposal['key'][]>>({});
+  const autoTried = useRef<Set<string>>(new Set());
+  /** HPE details read from each HPE-report photo, as corrected by the doctor. */
+  const [hpeEdits, setHpeEdits] = useState<Record<string, ParsedHpe>>({});
+  // Note/HPE photos reviewed before (detection already done): read the text again.
+  useEffect(() => {
+    if (!preview || !isNativeApp() || (photo.stage !== 'op_note' && photo.stage !== 'hpe_report') || !photo.edits?.autoDone || noteText[photo.id] !== undefined) return;
+    const id = photo.id;
+    ClinicalPhotos.analyzeImage({ data: preview.src.split(',')[1] })
+      .then((found) => setNoteText((t) => ({ ...t, [id]: found.lines.map((l) => l.text).join('\n') })))
+      .catch(() => setNoteText((t) => ({ ...t, [id]: '' })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, photo.id, photo.stage]);
   useEffect(() => {
     if (!preview || !isNativeApp() || photo.edits?.autoDone) return;
     let cancelled = false;
@@ -85,12 +106,17 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
     ClinicalPhotos.analyzeImage({ data: preview.src.split(',')[1] })
       .then((found) => {
         if (cancelled) return;
+        const text = found.lines.map((l) => l.text).join('\n');
+        setNoteText((t) => ({ ...t, [id]: text }));
         const s = suggestRedactions(found, { name: surgery.patient?.patient_name, uniqueId: surgery.patient?.unique_id });
+        // Recognise the document: HPE report, operative note, or a clinical photo.
+        const autoStage: Stage | null = looksLikeHpe(text) ? 'hpe_report' : s.looksLikeNote ? 'op_note' : null;
         setPhotos((list) => list.map((p) => {
           if (p.id !== id) return p;
           const next: PhotoEdits = { ...(p.edits || {}), boxes: [...(p.edits?.boxes || []), ...s.boxes], autoDone: true, autoFound: { faces: s.faces, lines: s.lines } };
-          updatePhotos([id], { edits: next, ...(s.looksLikeNote && !p.stage ? { stage: 'op_note' as const } : {}) });
-          return { ...p, edits: next, stage: s.looksLikeNote && !p.stage ? 'op_note' : p.stage };
+          const stage = !p.stage && autoStage ? autoStage : p.stage;
+          updatePhotos([id], { edits: next, ...(stage !== p.stage ? { stage } : {}) });
+          return { ...p, edits: next, stage };
         }));
       })
       .catch(() => { /* detection unavailable: manual boxes still work */ })
@@ -133,7 +159,13 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
       setBusy(`Saving ${i + 1} of ${photos.length}…`);
       try {
         await updatePhotos([p.id], { edits: p.edits, stage: p.stage, stage_detail: p.stage_detail });
-        await approvePhoto(p, urls[p.original_path!], surgery);
+        const cleanPath = await approvePhoto(p, urls[p.original_path!], surgery);
+        if (p.stage === 'hpe_report') {
+          // File the report in the patient's HPE record (details as read and corrected here).
+          const read = hpeEdits[p.id] || parseHpeReport(noteText[p.id] || '');
+          const err = await attachHpeReport(surgery.patient_id, cleanPath, read);
+          if (err) throw new Error(`Photo saved, but adding it to the HPE record failed: ${err}`);
+        }
       } catch (e) {
         setBusy(null);
         setError(`${e instanceof Error ? e.message : String(e)} — ${i} of ${photos.length} saved. Fix the problem and approve again; saved photos won't be repeated.`);
@@ -151,6 +183,41 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
   const go = (d: number) => setIndex((i) => Math.min(photos.length - 1, Math.max(0, i + d)));
   const liveBox = drag ? boxFromDrag(drag.x, drag.y, drag.x2, drag.y2, mode) : null;
   const isNote = photo.stage === 'op_note';
+
+  // Operative note → proposed updates to the surgical case (doctor confirms).
+  const noteInfo = useMemo(() => {
+    const text = noteText[photo.id];
+    if (!isNote || !text) return null;
+    const parsed = parseOperativeNote(text);
+    const check = noteMatchesPatient(parsed, surgery.patient);
+    const proposals = proposeCaseUpdates(parsed, {
+      procedure_name: surgery.procedure_name || '', surgery_date: surgery.surgery_date, anaesthesia_type: surgery.anaesthesia_type || '',
+      implants: surgery.implants || '', procedure_notes: surgery.procedure_notes || '', diagnosis: surgery.patient?.diagnosis || null,
+    }, check);
+    return { parsed, check, proposals };
+  }, [isNote, noteText, photo.id, surgery]);
+
+  // Automatic: fill the case's EMPTY fields from the note straight away (never
+  // when the note names another patient). Everything stays editable.
+  useEffect(() => {
+    if (!noteInfo || autoTried.current.has(photo.id)) return;
+    autoTried.current.add(photo.id);
+    const fill = noteInfo.proposals.filter((p) => p.apply);
+    if (!fill.length) return;
+    const id = photo.id;
+    updateCaseFields(surgery, Object.fromEntries(fill.map((p) => [p.key, p.proposed]))).then((err) => {
+      if (err) { setError(`Couldn't update the case from the note: ${err}`); return; }
+      setAutoFilled((a) => ({ ...a, [id]: fill.map((p) => p.key) }));
+      onCaseUpdated?.();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteInfo, photo.id]);
+
+  // HPE report → details for the patient's HPE record (editable before approval).
+  const isHpe = photo.stage === 'hpe_report';
+  const hpe = isHpe ? (hpeEdits[photo.id] || (noteText[photo.id] ? parseHpeReport(noteText[photo.id]) : null)) : null;
+  const hpeCheck = hpe ? noteMatchesPatient({ patientName: hpe.patientName }, surgery.patient) : 'unknown';
+  const setHpe = (patchHpe: Partial<ParsedHpe>) => setHpeEdits((h) => ({ ...h, [photo.id]: { ...(hpe || {}), ...patchHpe } }));
 
   return (
     <div className="keep-dark fixed inset-0 z-[80] bg-slate-950 text-white flex flex-col" role="dialog" aria-label="Review case photos">
@@ -171,6 +238,37 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
       </header>
 
       {error && <p className="bg-rose-600/20 text-rose-200 text-sm px-4 py-2">{error}</p>}
+      {noteInfo && ((autoFilled[photo.id]?.length || 0) > 0 || noteInfo.proposals.length > 0) && (
+        <div className={`text-xs px-4 py-2 flex flex-wrap items-center gap-2 ${noteInfo.check === 'mismatch' ? 'bg-rose-600/20 text-rose-100' : 'bg-emerald-500/15 text-emerald-100'}`}>
+          <FileText className="w-4 h-4 flex-shrink-0" />
+          <span className="flex-1">
+            {noteInfo.check === 'mismatch'
+              ? `This note names ${noteInfo.parsed.patientName}, not ${surgery.patient?.patient_name || 'this patient'} — nothing was filled in. Check the case.`
+              : [
+                autoFilled[photo.id]?.length && `Added to the case from the note: ${autoFilled[photo.id].map((k) => FIELD_LABEL[k]).join(', ')}.`,
+                noteInfo.proposals.length && `${noteInfo.proposals.length} other detail${noteInfo.proposals.length === 1 ? ' differs' : 's differ'} from the case.`,
+              ].filter(Boolean).join(' ')}
+          </span>
+          <button onClick={() => setShowNoteSheet(true)} className="px-3 py-1.5 rounded-lg bg-white text-slate-900 font-semibold">Check & edit</button>
+        </div>
+      )}
+      {isHpe && (
+        <div className={`text-xs px-4 py-2 space-y-2 ${hpeCheck === 'mismatch' ? 'bg-rose-600/20 text-rose-100' : 'bg-violet-500/15 text-violet-100'}`}>
+          <p className="flex items-center gap-2"><FlaskConical className="w-4 h-4 flex-shrink-0" />
+            {hpeCheck === 'mismatch'
+              ? `This report names ${hpe?.patientName}, not ${surgery.patient?.patient_name || 'this patient'} — check the case before approving.`
+              : `HPE report — on approval it is added to ${surgery.patient?.patient_name || 'the patient'}'s HPE record${hpe ? '; correct the details below if needed' : ''}.`}
+          </p>
+          {hpe && (
+            <div className="grid grid-cols-[auto,1fr] items-center gap-x-2 gap-y-1.5 max-w-xl">
+              <label htmlFor="hpe-no" className="text-violet-200">Report no.</label>
+              <input id="hpe-no" value={hpe.reportNumber || ''} onChange={(e) => setHpe({ reportNumber: e.target.value })} className="rounded-md bg-white/10 border border-white/15 px-2 py-1 text-sm" />
+              <label htmlFor="hpe-dx" className="text-violet-200">Diagnosis</label>
+              <input id="hpe-dx" value={hpe.diagnosis || ''} onChange={(e) => setHpe({ diagnosis: e.target.value })} className="rounded-md bg-white/10 border border-white/15 px-2 py-1 text-sm" />
+            </div>
+          )}
+        </div>
+      )}
       {(detecting || edits.autoFound) && (
         <p className="bg-sky-500/15 text-sky-200 text-xs px-4 py-2 flex items-center gap-2">
           {detecting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Looking for faces, names and ID numbers…</>
@@ -256,6 +354,22 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
           </div>
         </div>
       </div>
+      {showNoteSheet && noteInfo && (
+        <NoteUpdateSheet
+          surgery={surgery}
+          note={noteInfo.parsed}
+          suggestions={noteInfo.proposals}
+          autoFilled={autoFilled[photo.id] || []}
+          patientCheck={noteInfo.check}
+          onClose={() => setShowNoteSheet(false)}
+          onSaved={() => onCaseUpdated?.()}
+        />
+      )}
     </div>
   );
 }
+
+const FIELD_LABEL: Record<Proposal['key'], string> = {
+  procedure_name: 'procedure', surgery_date: 'date of surgery', diagnosis: 'diagnosis',
+  anaesthesia_type: 'anaesthesia', implants: 'implants', procedure_notes: 'findings & notes',
+};

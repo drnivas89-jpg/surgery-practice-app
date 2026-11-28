@@ -37,6 +37,9 @@ export interface CaseSurgery {
   surgery_date: string | null;
   created_at: string;
   image_paths: string[] | null;
+  anaesthesia_type: string;
+  implants: string;
+  procedure_notes: string;
   patient: { id: string; patient_name: string; diagnosis: string | null; unique_id: string } | null;
 }
 
@@ -47,7 +50,7 @@ export async function loadCasePhotos() {
   const [photos, surgeries] = await Promise.all([
     supabase.from('case_photos').select('*').order('created_at', { ascending: true }),
     supabase.from('surgeries')
-      .select('id, patient_id, procedure_name, surgery_date, created_at, image_paths, patient:patients(id, patient_name, diagnosis, unique_id)')
+      .select('id, patient_id, procedure_name, surgery_date, created_at, image_paths, anaesthesia_type, implants, procedure_notes, patient:patients(id, patient_name, diagnosis, unique_id)')
       .order('surgery_date', { ascending: false, nullsFirst: false }),
   ]);
   return {
@@ -153,6 +156,52 @@ export async function discardPhotos(photos: CasePhoto[]) {
  * approved, add it to the surgery's images, and only then delete the
  * original — so nothing is lost if a step fails part-way.
  */
+/** Save case details (from an operative note, or corrections). Diagnosis lives on the patient. */
+export async function updateCaseFields(surgery: Pick<CaseSurgery, 'id' | 'patient_id'>, fields: Partial<Record<'procedure_name' | 'surgery_date' | 'anaesthesia_type' | 'implants' | 'procedure_notes' | 'diagnosis', string>>) {
+  const { diagnosis, ...rest } = fields;
+  const patch = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined).map(([k, v]) => [k, k === 'surgery_date' ? (v || null) : v]));
+  if (Object.keys(patch).length) {
+    const { error } = await supabase.from('surgeries').update(patch).eq('id', surgery.id);
+    if (error) return error.message;
+  }
+  if (diagnosis !== undefined) {
+    const { error } = await supabase.from('patients').update({ diagnosis }).eq('id', surgery.patient_id);
+    if (error) return error.message;
+  }
+  return null;
+}
+
+/**
+ * Attach an approved HPE-report photo to the patient's HPE record: the record
+ * still awaiting a report (or the latest one, or a new one), filling report
+ * number, year and diagnosis only where they are empty.
+ */
+export async function attachHpeReport(patientId: string, imagePath: string, read: { reportNumber?: string; date?: string; diagnosis?: string }) {
+  const { data: existing, error: readErr } = await supabase.from('follow_ups')
+    .select('id, report_number, findings, year, report_image_paths')
+    .eq('patient_id', patientId).eq('type', 'biopsy')
+    .order('created_at', { ascending: false });
+  if (readErr) return readErr.message;
+  const awaiting = (existing || []).find((f) => !(f.findings || '').trim() && !(f.report_image_paths || []).length);
+  const target = awaiting || (existing || [])[0];
+  const year = read.date ? Number(read.date.slice(0, 4)) : new Date().getFullYear();
+  if (target) {
+    const paths: string[] = target.report_image_paths || [];
+    const { error } = await supabase.from('follow_ups').update({
+      report_image_paths: paths.includes(imagePath) ? paths : [...paths, imagePath],
+      ...(!(target.report_number || '').trim() && read.reportNumber ? { report_number: read.reportNumber } : {}),
+      ...(!(target.findings || '').trim() && read.diagnosis ? { findings: read.diagnosis } : {}),
+      ...(!target.year ? { year } : {}),
+    }).eq('id', target.id);
+    return error?.message || null;
+  }
+  const { error } = await supabase.from('follow_ups').insert({
+    patient_id: patientId, type: 'biopsy', report_number: read.reportNumber || '', findings: read.diagnosis || '', year,
+    report_image_paths: [imagePath],
+  });
+  return error?.message || null;
+}
+
 export async function approvePhoto(photo: CasePhoto, originalUrl: string, surgery: CaseSurgery) {
   const blob = await renderClean(originalUrl, photo.edits || {});
   const cleanPath = `${photo.user_id}/case-photos/${surgery.id}/${photo.id}.jpg`;

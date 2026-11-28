@@ -2,7 +2,7 @@
 // operations (rotation, redaction boxes, label) shared by the review screen
 // and the final render. No Supabase here, so it is all testable.
 
-export type Stage = 'pre_op' | 'intra_op' | 'specimen' | 'post_op' | 'follow_up' | 'op_note';
+export type Stage = 'pre_op' | 'intra_op' | 'specimen' | 'post_op' | 'follow_up' | 'op_note' | 'hpe_report';
 
 export const STAGES: { value: Stage; label: string }[] = [
   { value: 'pre_op', label: 'Pre-op' },
@@ -11,6 +11,7 @@ export const STAGES: { value: Stage; label: string }[] = [
   { value: 'post_op', label: 'Post-op' },
   { value: 'follow_up', label: 'Follow-up' },
   { value: 'op_note', label: 'Operative note' },
+  { value: 'hpe_report', label: 'HPE report' },
 ];
 
 export const stageLabel = (stage: string | null | undefined, detail = '') => {

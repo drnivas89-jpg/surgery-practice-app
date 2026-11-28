@@ -545,6 +545,7 @@ export default function CasePhotos() {
           urls={urls}
           onClose={() => { setReviewing(null); if (justApproved.current) { justApproved.current = false; deleteOriginals(); } }}
           onApproved={() => { justApproved.current = true; load().then(() => backup(false)); }}
+          onCaseUpdated={load}
         />
       )}
       {labelling && <LabelEditor photos={labelling} urls={urls} onClose={() => setLabelling(null)} onSaved={() => { setSelected(new Set()); load().then(() => backup(false)); }} />}
