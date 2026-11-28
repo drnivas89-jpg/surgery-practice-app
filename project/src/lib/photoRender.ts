@@ -1,5 +1,6 @@
 import type { PhotoEdits, PhotoLabel, PresentationSpec, Shape } from './casePhotoModel';
 import { rotatedSize } from './casePhotoModel';
+import { defaultEnhance, EnhanceMode, enhancePixels } from './enhance';
 
 const MAX_SIDE = 2560;
 
@@ -92,11 +93,21 @@ export function toJpeg(canvas: HTMLCanvasElement, quality = 0.9): Promise<Blob> 
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode image'))), 'image/jpeg', quality));
 }
 
-/** The de-identified image that gets archived. */
-export async function renderClean(url: string, edits: PhotoEdits): Promise<Blob> {
+/** Automatic clarity enhancement on a canvas (see lib/enhance.ts). */
+export function enhanceCanvas(canvas: HTMLCanvasElement, mode: EnhanceMode) {
+  if (mode === 'off') return;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  enhancePixels(img.data, canvas.width, canvas.height, mode);
+  ctx.putImageData(img, 0, 0);
+}
+
+/** The de-identified image that gets archived (enhanced first, then identifiers covered). */
+export async function renderClean(url: string, edits: PhotoEdits, stage?: string | null): Promise<Blob> {
   const bmp = await loadBitmap(url);
   const canvas = drawRotated(bmp, edits.rotation);
   bmp.close();
+  enhanceCanvas(canvas, edits.enhance ?? defaultEnhance(stage));
   applyRedactions(canvas, edits.boxes);
   return toJpeg(canvas);
 }

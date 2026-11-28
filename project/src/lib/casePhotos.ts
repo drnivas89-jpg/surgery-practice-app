@@ -203,7 +203,7 @@ export async function attachHpeReport(patientId: string, imagePath: string, read
 }
 
 export async function approvePhoto(photo: CasePhoto, originalUrl: string, surgery: CaseSurgery) {
-  const blob = await renderClean(originalUrl, photo.edits || {});
+  const blob = await renderClean(originalUrl, photo.edits || {}, photo.stage);
   const cleanPath = `${photo.user_id}/case-photos/${surgery.id}/${photo.id}.jpg`;
   const up = await supabase.storage.from(BUCKET).upload(cleanPath, blob, { upsert: true, contentType: 'image/jpeg' });
   if (up.error) throw new Error(`Upload failed: ${up.error.message}`);

@@ -28,6 +28,8 @@ export interface PhotoEdits {
   /** On-device detection has run for this photo (Android app). */
   autoDone?: boolean;
   autoFound?: { faces: number; lines: number };
+  /** Clarity enhancement; when unset: 'document' for notes/HPE reports, otherwise 'auto'. */
+  enhance?: 'auto' | 'document' | 'off';
 }
 
 // ---------- Suggest the case from text read off the photos ----------

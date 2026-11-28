@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, FileText, FlaskConical, Hand, Loader2, RotateCw, Square, Trash2, Undo2, X, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, FileText, FlaskConical, Hand, Loader2, RotateCw, Sparkles, Square, Trash2, Undo2, X, AlertTriangle } from 'lucide-react';
 import ZoomPan from './ZoomPan';
+import { defaultEnhance, EnhanceMode } from '@/lib/enhance';
 import { looksLikeHpe, noteMatchesPatient, ParsedHpe, parseHpeReport, parseOperativeNote, Proposal, proposeCaseUpdates } from '@/lib/opNote';
 import NoteUpdateSheet from './NoteUpdateSheet';
 import { approvePhoto, attachHpeReport, CasePhoto, CaseSurgery, updateCaseFields, updatePhotos } from '@/lib/casePhotos';
 import { boxFromDrag, dragBox, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage, suggestRedactions } from '@/lib/casePhotoModel';
 import { ClinicalPhotos, isNativeApp } from '@/lib/native';
-import { drawRotated, loadBitmap } from '@/lib/photoRender';
+import { drawRotated, enhanceCanvas, loadBitmap } from '@/lib/photoRender';
 
 interface Props {
   surgery: CaseSurgery;
@@ -65,10 +66,12 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
   };
 
   // Mark as viewed and render the rotated preview whenever the photo or rotation changes.
+  const enhanceMode: EnhanceMode = photo.edits?.enhance ?? defaultEnhance(photo.stage);
+  const previewFor = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setPreview(null);
-    setSelectedBox(null);
+    // New photo: clear the old one. Same photo (rotation/enhance changed): keep showing it while redrawing.
+    if (previewFor.current !== photo.id) { setPreview(null); setSelectedBox(null); previewFor.current = photo.id; }
     const url = photo.original_path ? urls[photo.original_path] : null;
     if (!photo.edits?.viewed) {
       const next = { ...(photo.edits || {}), viewed: true };
@@ -79,11 +82,14 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
     loadBitmap(url).then((bmp) => {
       const c = drawRotated(bmp, photo.edits?.rotation, 1600);
       bmp.close();
+      // Show the photo exactly as it will be saved: enhanced.
+      enhanceCanvas(c, enhanceMode);
       if (!cancelled) setPreview({ src: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height });
     }).catch((e) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo.id, photo.edits?.rotation]);
+  }, [photo.id, photo.edits?.rotation, enhanceMode]);
+  const setEnhance = (m: EnhanceMode) => setEdits({ ...edits, enhance: m });
 
   // Android app: on-device face/text detection pre-marks likely identifiers
   // once per photo. Runs on the rotated preview so boxes line up exactly.
@@ -384,6 +390,15 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
             <button onClick={clearBoxes} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-semibold hover:bg-white/20">Clear all</button>
           )}
           <button onClick={rotate} className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-semibold hover:bg-white/20"><RotateCw className="w-4 h-4" /> Rotate</button>
+          <div className="w-full flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-200"><Sparkles className="w-4 h-4" /> Enhance</span>
+            <div className="inline-flex rounded-xl bg-white/10 p-1 text-xs font-semibold" role="radiogroup" aria-label="Clarity enhancement">
+              {([['auto', 'Auto'], ['document', 'Document'], ['off', 'Off']] as const).map(([m, label]) => (
+                <button key={m} role="radio" aria-checked={enhanceMode === m} onClick={() => setEnhance(m)} className={`px-3 py-1.5 rounded-lg ${enhanceMode === m ? 'bg-amber-300 text-slate-900' : ''}`}>{label}</button>
+              ))}
+            </div>
+            <span className="text-[11px] text-slate-400">{enhanceMode === 'off' ? 'Saved as taken.' : enhanceMode === 'document' ? 'Whiter paper, darker text.' : 'Clearer contrast and detail; colours kept true.'}</span>
+          </div>
           <p className="w-full text-[11px] text-slate-400">
             {mode === 'move' ? 'Move: drag the zoomed photo with one finger. Pick Black or Blur to draw again.'
               : selectedBox !== null ? 'Drag the box to move it · drag the yellow dot to resize · tap elsewhere to deselect.'
