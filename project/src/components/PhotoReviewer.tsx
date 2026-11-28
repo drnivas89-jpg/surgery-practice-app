@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, FileText, FlaskConical, Loader2, RotateCw, Square, Trash2, X, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, FileText, FlaskConical, Hand, Loader2, RotateCw, Square, Trash2, Undo2, X, AlertTriangle } from 'lucide-react';
+import ZoomPan from './ZoomPan';
 import { looksLikeHpe, noteMatchesPatient, ParsedHpe, parseHpeReport, parseOperativeNote, Proposal, proposeCaseUpdates } from '@/lib/opNote';
 import NoteUpdateSheet from './NoteUpdateSheet';
 import { approvePhoto, attachHpeReport, CasePhoto, CaseSurgery, updateCaseFields, updatePhotos } from '@/lib/casePhotos';
-import { boxFromDrag, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage, suggestRedactions } from '@/lib/casePhotoModel';
+import { boxFromDrag, dragBox, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage, suggestRedactions } from '@/lib/casePhotoModel';
 import { ClinicalPhotos, isNativeApp } from '@/lib/native';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 
@@ -24,10 +25,15 @@ interface Props {
 export default function PhotoReviewer({ surgery, caseName, photos: initial, urls, onClose, onApproved, onCaseUpdated }: Props) {
   const [photos, setPhotos] = useState(initial);
   const [index, setIndex] = useState(0);
-  const [mode, setMode] = useState<RedactBox['mode']>('black');
+  /** black / blur = draw that kind of box; move = one finger moves the zoomed photo. */
+  const [mode, setMode] = useState<RedactBox['mode'] | 'move'>('black');
   const [preview, setPreview] = useState<{ src: string; w: number; h: number } | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; x2: number; y2: number } | null>(null);
   const [selectedBox, setSelectedBox] = useState<number | null>(null);
+  const [boxDrag, setBoxDrag] = useState<{ index: number; kind: 'move' | 'resize'; start: { x: number; y: number }; orig: RedactBox } | null>(null);
+  const [movingBox, setMovingBox] = useState<RedactBox | null>(null);
+  /** Undo history of each photo's edits (this review only). */
+  const history = useRef<Record<string, PhotoEdits[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -50,7 +56,8 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
   const allViewed = viewedCount === photos.length;
 
   const patch = (id: string, change: Partial<CasePhoto>) => setPhotos((list) => list.map((p) => (p.id === id ? { ...p, ...change } : p)));
-  const setEdits = (next: PhotoEdits) => {
+  const setEdits = (next: PhotoEdits, remember = true) => {
+    if (remember) history.current[photo.id] = [...(history.current[photo.id] || []).slice(-40), edits];
     patch(photo.id, { edits: next });
     window.clearTimeout(saveTimer.current);
     const id = photo.id;
@@ -129,23 +136,62 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
     const r = frame.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   };
+  // One finger: draw a new box, or (on a box) move it, or (on its corner) resize it.
+  // Two fingers are handled by ZoomPan (pinch / move the picture).
   const onDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).dataset.box) return;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    if (mode === 'move') return;
+    const target = e.target as HTMLElement;
     const p = point(e);
+    frame.current?.setPointerCapture(e.pointerId);
+    const boxes = edits.boxes || [];
+    if (target.closest('[data-handle]') && selectedBox !== null) {
+      setBoxDrag({ index: selectedBox, kind: 'resize', start: p, orig: boxes[selectedBox] });
+      return;
+    }
+    const boxEl = target.closest('[data-box]') as HTMLElement | null;
+    if (boxEl) {
+      const i = Number(boxEl.dataset.box);
+      setSelectedBox(i);
+      setBoxDrag({ index: i, kind: 'move', start: p, orig: boxes[i] });
+      return;
+    }
     setDrag({ x: p.x, y: p.y, x2: p.x, y2: p.y });
     setSelectedBox(null);
   };
-  const onMove = (e: React.PointerEvent) => { if (drag) { const p = point(e); setDrag({ ...drag, x2: p.x, y2: p.y }); } };
+  const onMove = (e: React.PointerEvent) => {
+    if (boxDrag) {
+      const p = point(e);
+      setMovingBox(dragBox(boxDrag.orig, boxDrag.kind, p.x - boxDrag.start.x, p.y - boxDrag.start.y));
+      return;
+    }
+    if (drag) { const p = point(e); setDrag({ ...drag, x2: p.x, y2: p.y }); }
+  };
   const onUp = () => {
+    if (boxDrag) {
+      if (movingBox) setEdits({ ...edits, boxes: (edits.boxes || []).map((b, j) => (j === boxDrag.index ? { ...movingBox, auto: false } : b)) });
+      setBoxDrag(null);
+      setMovingBox(null);
+      return;
+    }
     if (!drag) return;
-    const box = boxFromDrag(drag.x, drag.y, drag.x2, drag.y2, mode);
+    const box = boxFromDrag(drag.x, drag.y, drag.x2, drag.y2, mode === 'blur' ? 'blur' : 'black');
     setDrag(null);
     if (box.w > 0.01 && box.h > 0.01) setEdits({ ...edits, boxes: [...(edits.boxes || []), box] });
   };
+  /** A two-finger zoom started: drop any half-drawn box. */
+  const cancelPointer = () => { setDrag(null); setBoxDrag(null); setMovingBox(null); };
 
   const rotate = () => setEdits({ ...edits, rotation: nextRotation(edits.rotation), boxes: (edits.boxes || []).map(rotateBoxCW) });
   const removeBox = (i: number) => { setEdits({ ...edits, boxes: (edits.boxes || []).filter((_, j) => j !== i) }); setSelectedBox(null); };
+  const clearBoxes = () => { if ((edits.boxes || []).length && confirm('Remove all boxes on this photo?')) { setEdits({ ...edits, boxes: [] }); setSelectedBox(null); } };
+  const undo = () => {
+    const stack = history.current[photo.id] || [];
+    const prev = stack.pop();
+    if (!prev) return;
+    setEdits(prev, false);
+    setSelectedBox(null);
+  };
+  const canUndo = (history.current[photo.id] || []).length > 0;
   const setStage = (stage: Stage | null, detail = photo.stage_detail) => {
     patch(photo.id, { stage, stage_detail: detail });
     updatePhotos([photo.id], { stage, stage_detail: detail });
@@ -181,7 +227,7 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
   };
 
   const go = (d: number) => setIndex((i) => Math.min(photos.length - 1, Math.max(0, i + d)));
-  const liveBox = drag ? boxFromDrag(drag.x, drag.y, drag.x2, drag.y2, mode) : null;
+  const liveBox = drag ? boxFromDrag(drag.x, drag.y, drag.x2, drag.y2, mode === 'blur' ? 'blur' : 'black') : null;
   const isNote = photo.stage === 'op_note';
 
   // Operative note → proposed updates to the surgical case (doctor confirms).
@@ -277,53 +323,72 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
       )}
       {isNote && (
         <p className="bg-amber-500/15 text-amber-200 text-xs px-4 py-2 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" /> Operative note: make sure the patient name, UHID/MRN and phone number are fully covered. Check handwriting carefully; rotate the phone to landscape for a larger view.
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" /> Operative note: make sure the patient name, UHID/MRN and phone number are fully covered. Pinch with two fingers (or double-tap) to zoom in and check the handwriting.
         </p>
       )}
 
-      <div ref={stageArea} className="flex-1 min-h-0 flex items-center justify-center p-3 relative">
-        <button onClick={() => go(-1)} disabled={index === 0} className="absolute left-1 z-10 p-2 rounded-full bg-black/40 disabled:opacity-20" aria-label="Previous photo"><ChevronLeft className="w-6 h-6" /></button>
-        {preview ? (
-          <div
-            ref={frame}
-            className="relative touch-none select-none cursor-crosshair"
-            style={(() => {
-              const s = Math.min((area.w - 24) / preview.w, (area.h - 24) / preview.h);
-              return s > 0 ? { width: preview.w * s, height: preview.h * s } : { width: '100%' };
-            })()}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
-          >
-            <img src={preview.src} alt={`Photo ${index + 1}`} className="w-full h-full pointer-events-none" draggable={false} />
-            {(edits.boxes || []).map((b, i) => (
+      <div ref={stageArea} className="flex-1 min-h-0 flex items-center justify-center p-3 relative overflow-hidden">
+        <button onClick={() => go(-1)} disabled={index === 0} className="absolute left-1 top-1/2 -translate-y-1/2 z-30 p-2 rounded-full bg-black/50 disabled:opacity-20" aria-label="Previous photo"><ChevronLeft className="w-6 h-6" /></button>
+        {preview ? (() => {
+          const s = Math.min((area.w - 24) / preview.w, (area.h - 24) / preview.h);
+          const w = s > 0 ? preview.w * s : 300;
+          const h = s > 0 ? preview.h * s : 300;
+          return (
+            <ZoomPan key={photo.id} width={w} height={h} panWithOneFinger={mode === 'move'} onGesture={cancelPointer}>
               <div
-                key={i}
-                data-box="1"
-                onClick={() => setSelectedBox(i === selectedBox ? null : i)}
-                className={`absolute ${b.mode === 'black' ? 'bg-black' : 'backdrop-blur-xl bg-white/10'} ${i === selectedBox ? 'outline outline-2 outline-amber-400' : b.auto ? 'outline outline-2 outline-dashed outline-sky-300' : 'outline outline-1 outline-sky-400/80'}`}
-                style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}
-              />
-            ))}
-            {liveBox && (
-              <div className="absolute border-2 border-dashed border-amber-400 bg-amber-400/10" style={{ left: `${liveBox.x * 100}%`, top: `${liveBox.y * 100}%`, width: `${liveBox.w * 100}%`, height: `${liveBox.h * 100}%` }} />
-            )}
-          </div>
-        ) : (
+                ref={frame}
+                className={`relative w-full h-full select-none ${mode === 'move' ? 'cursor-grab' : 'cursor-crosshair'}`}
+                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancelPointer}
+              >
+                <img src={preview.src} alt={`Photo ${index + 1}`} className="w-full h-full pointer-events-none" draggable={false} />
+                {(edits.boxes || []).map((orig, i) => {
+                  const b = boxDrag?.index === i && movingBox ? movingBox : orig;
+                  const sel = i === selectedBox;
+                  return (
+                    <div
+                      key={i}
+                      data-box={i}
+                      className={`absolute ${b.mode === 'black' ? 'bg-black' : 'backdrop-blur-xl bg-white/10'} ${sel ? 'outline outline-2 outline-amber-400 cursor-move' : b.auto ? 'outline outline-2 outline-dashed outline-sky-300' : 'outline outline-1 outline-sky-400/80'}`}
+                      style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}
+                    >
+                      {sel && (
+                        <span data-handle className="absolute -right-3 -bottom-3 w-6 h-6 rounded-full bg-amber-400 border-2 border-white shadow cursor-nwse-resize" aria-label="Resize box" />
+                      )}
+                    </div>
+                  );
+                })}
+                {liveBox && (
+                  <div className="absolute border-2 border-dashed border-amber-400 bg-amber-400/10" style={{ left: `${liveBox.x * 100}%`, top: `${liveBox.y * 100}%`, width: `${liveBox.w * 100}%`, height: `${liveBox.h * 100}%` }} />
+                )}
+              </div>
+            </ZoomPan>
+          );
+        })() : (
           <Loader2 className="w-8 h-8 animate-spin text-slate-500" />
         )}
-        <button onClick={() => go(1)} disabled={index === photos.length - 1} className="absolute right-1 z-10 p-2 rounded-full bg-black/40 disabled:opacity-20" aria-label="Next photo"><ChevronRight className="w-6 h-6" /></button>
+        <button onClick={() => go(1)} disabled={index === photos.length - 1} className="absolute right-1 top-1/2 -translate-y-1/2 z-30 p-2 rounded-full bg-black/50 disabled:opacity-20" aria-label="Next photo"><ChevronRight className="w-6 h-6" /></button>
       </div>
 
       <div className="border-t border-white/10 px-3 py-3 space-y-3" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 0.75rem)' }}>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs font-semibold">
-            <button onClick={() => setMode('black')} className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md ${mode === 'black' ? 'bg-white text-slate-900' : ''}`}><Square className="w-3.5 h-3.5 fill-current" /> Black box</button>
-            <button onClick={() => setMode('blur')} className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md ${mode === 'blur' ? 'bg-white text-slate-900' : ''}`}><Eraser className="w-3.5 h-3.5" /> Blur</button>
+          <div className="inline-flex rounded-xl bg-white/10 p-1 text-sm font-semibold">
+            <button onClick={() => setMode('black')} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${mode === 'black' ? 'bg-white text-slate-900' : ''}`}><Square className="w-4 h-4 fill-current" /> Black</button>
+            <button onClick={() => setMode('blur')} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${mode === 'blur' ? 'bg-white text-slate-900' : ''}`}><Eraser className="w-4 h-4" /> Blur</button>
+            <button onClick={() => setMode('move')} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${mode === 'move' ? 'bg-white text-slate-900' : ''}`} title="Move around the zoomed photo with one finger"><Hand className="w-4 h-4" /> Move</button>
           </div>
-          <span className="text-[11px] text-slate-400">Drag over a face, name, wristband or label.</span>
+          <button onClick={undo} disabled={!canUndo} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-semibold hover:bg-white/20 disabled:opacity-30"><Undo2 className="w-4 h-4" /> Undo</button>
           {selectedBox !== null && (
-            <button onClick={() => removeBox(selectedBox)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-xs font-semibold"><Trash2 className="w-3.5 h-3.5" /> Remove box</button>
+            <button onClick={() => removeBox(selectedBox)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 text-sm font-semibold"><Trash2 className="w-4 h-4" /> Remove</button>
           )}
-          <button onClick={rotate} className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold hover:bg-white/20"><RotateCw className="w-3.5 h-3.5" /> Rotate</button>
+          {selectedBox === null && (edits.boxes || []).length > 1 && (
+            <button onClick={clearBoxes} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-semibold hover:bg-white/20">Clear all</button>
+          )}
+          <button onClick={rotate} className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 text-sm font-semibold hover:bg-white/20"><RotateCw className="w-4 h-4" /> Rotate</button>
+          <p className="w-full text-[11px] text-slate-400">
+            {mode === 'move' ? 'Move: drag the zoomed photo with one finger. Pick Black or Blur to draw again.'
+              : selectedBox !== null ? 'Drag the box to move it · drag the yellow dot to resize · tap elsewhere to deselect.'
+                : 'Drag over a face, name or label to cover it · tap a box to move or resize it · two fingers or double-tap to zoom.'}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select

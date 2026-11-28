@@ -3,6 +3,7 @@ import { ArrowUpRight, Circle, Crop, Loader2, RotateCcw, SlidersHorizontal, Tag,
 import { CasePhoto, savePresentationCopy } from '@/lib/casePhotos';
 import { boxFromDrag, CropRect, DEFAULT_LABEL, PresentationSpec, Shape, stageLabel, toSpec } from '@/lib/casePhotoModel';
 import { composePresentation, loadBitmap } from '@/lib/photoRender';
+import ZoomPan from './ZoomPan';
 
 type Tool = 'crop' | 'arrow' | 'circle' | 'text' | 'adjust' | 'label';
 const COLORS = ['#facc15', '#ffffff', '#ef4444', '#38bdf8', '#22c55e'];
@@ -116,13 +117,13 @@ export default function PhotoStudio({ photo, cleanUrl, onClose, onSaved }: Props
       </header>
       {error && <p className="bg-rose-600/20 text-rose-200 text-sm px-4 py-2">{error}</p>}
 
-      <div ref={area} className="flex-1 min-h-0 flex items-center justify-center p-2">
+      <div ref={area} className="flex-1 min-h-0 flex items-center justify-center p-2 overflow-hidden">
         {preview && fit > 0 ? (
+          <ZoomPan key={tool === 'crop' ? 'crop' : 'edit'} width={preview.w * fit} height={preview.h * fit} panWithOneFinger={!drawing} onGesture={() => setDrag(null)}>
           <div
             ref={frame}
-            className={`relative select-none ${drawing ? 'touch-none cursor-crosshair' : ''}`}
-            style={{ width: preview.w * fit, height: preview.h * fit }}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+            className={`relative w-full h-full select-none ${drawing ? 'cursor-crosshair' : 'cursor-grab'}`}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}
           >
             <img src={preview.src} alt="Presentation preview" className="w-full h-full pointer-events-none" draggable={false} />
             {tool === 'crop' && spec.crop && !drag && (
@@ -140,6 +141,7 @@ export default function PhotoStudio({ photo, cleanUrl, onClose, onSaved }: Props
               )
             )}
           </div>
+          </ZoomPan>
         ) : <Loader2 className="w-8 h-8 animate-spin text-slate-500" />}
       </div>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckSquare, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { Camera, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 import CloudStorage from './CloudStorage';
@@ -316,19 +316,36 @@ export default function CasePhotos() {
 
   const reviewCase = reviewing ? reviewCases.find((c) => c.surgery.id === reviewing) : null;
 
-  const thumb = (p: CasePhoto, path: string | null, opts: { selectable: boolean; onOpen?: () => void; caption?: string }) => (
-    <button
-      key={p.id}
-      type="button"
-      onClick={() => (opts.selectable ? toggle(p.id) : opts.onOpen?.())}
-      className={`relative w-20 h-20 rounded-lg overflow-hidden flex-shrink-0 bg-slate-100 ${selected.has(p.id) ? 'ring-[3px] ring-sky-500' : ''}`}
-      aria-pressed={opts.selectable ? selected.has(p.id) : undefined}
-    >
-      {path && urls[path] ? <img src={urls[path]} alt="" loading="lazy" className="w-full h-full object-cover" /> : <Loader2 className="w-4 h-4 m-auto animate-spin text-slate-400" />}
-      {opts.caption && <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] px-1 py-0.5 truncate">{opts.caption}</span>}
-      {selected.has(p.id) && <CheckSquare className="absolute top-1 right-1 w-4 h-4 text-white drop-shadow" />}
-    </button>
-  );
+  // Big thumbnails: tap to select/deselect (clear tick), magnifier to view full-screen with zoom.
+  const thumb = (p: CasePhoto, path: string | null, opts: { selectable: boolean; onOpen?: () => void; caption?: string; onZoom?: () => void }) => {
+    const sel = selected.has(p.id);
+    return (
+      <div key={p.id} className={`relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden flex-shrink-0 bg-slate-100 transition ${sel ? 'ring-4 ring-sky-500' : ''}`}>
+        <button
+          type="button"
+          onClick={() => (opts.selectable ? toggle(p.id) : opts.onOpen?.())}
+          className="absolute inset-0"
+          aria-pressed={opts.selectable ? sel : undefined}
+          aria-label={opts.selectable ? (sel ? 'Deselect photo' : 'Select photo') : 'Open photo'}
+        >
+          {path && urls[path] ? <img src={urls[path]} alt="" loading="lazy" className={`w-full h-full object-cover transition ${sel ? 'scale-95 rounded-lg' : ''}`} /> : <Loader2 className="w-4 h-4 m-auto animate-spin text-slate-400" />}
+        </button>
+        {opts.selectable && (
+          <span className={`pointer-events-none absolute top-1.5 right-1.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shadow ${sel ? 'bg-sky-500 border-white' : 'bg-black/25 border-white/90'}`}>
+            {sel && <Check className="w-4 h-4 text-white" strokeWidth={3} />}
+          </span>
+        )}
+        {opts.onZoom && (
+          <button type="button" onClick={opts.onZoom} className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-black/45 text-white flex items-center justify-center hover:bg-black/65" aria-label="View larger">
+            <ZoomIn className="w-4 h-4" />
+          </button>
+        )}
+        {opts.caption && <span className="pointer-events-none absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] px-1.5 py-0.5 truncate">{opts.caption}</span>}
+      </div>
+    );
+  };
+  const viewPhotos = (list: CasePhoto[], start: number, pathOf: (p: CasePhoto) => string | null) =>
+    setGallery({ images: list.map((p, i) => ({ url: urls[pathOf(p) || ''] || '', caption: stageLabel(p.stage, p.stage_detail) || `Photo ${i + 1}`, fileName: `photo-${i + 1}.jpg` })).filter((x) => x.url), start });
 
   const tabBtn = (t: Tab, label: string, count: number, Icon: typeof Inbox) => (
     <button onClick={() => { setTab(t); setSelected(new Set()); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${tab === t ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
@@ -405,25 +422,52 @@ export default function CasePhotos() {
                 </select>
                 apart. Tap photos to select them.
               </div>
-              {groups.map((g, gi) => (
-                <div key={g.key} className="card p-4">
-                  <div className="flex flex-wrap items-center gap-2 mb-3">
-                    <p className="font-semibold text-slate-700 text-sm">
-                      {g.key === 'untimed' ? 'No capture time (WhatsApp / forwarded)' : g.start
-                        ? `Group ${gi + 1} · ${formatDate(localDate(g.start))} · ${timeOf(g.start)}${g.end && g.end.getTime() !== g.start.getTime() ? `–${timeOf(g.end)}` : ''}`
-                        : `Group ${gi + 1}`}
-                    </p>
-                    <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}{g.manual ? ' · arranged by you' : ''}</span>
-                    <button
-                      onClick={() => setPicker({ ids: g.photos.map((p) => p.id), dateHint: g.start ? localDate(g.start) : null })}
-                      className="ml-auto btn-primary py-1.5"
-                    >
-                      Assign to case
-                    </button>
+              {groups.map((g, gi) => {
+                const inThis = g.photos.filter((p) => selected.has(p.id)).length;
+                const allSel = inThis === g.photos.length;
+                // Offer "Move here" when some selected photos are in other groups.
+                const movable = selected.size - inThis;
+                return (
+                  <div key={g.key} className={`card p-4 transition ${movable > 0 && g.key !== 'untimed' ? 'ring-2 ring-sky-200' : ''}`}>
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-700 text-sm">
+                          {g.key === 'untimed' ? 'No capture time (WhatsApp / forwarded)' : g.start
+                            ? `Group ${gi + 1} · ${formatDate(localDate(g.start))} · ${timeOf(g.start)}${g.end && g.end.getTime() !== g.start.getTime() ? `–${timeOf(g.end)}` : ''}`
+                            : `Group ${gi + 1}`}
+                        </p>
+                        <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}{g.manual ? ' · arranged by you' : ''}{inThis ? ` · ${inThis} selected` : ''}</span>
+                      </div>
+                      <div className="ml-auto flex flex-wrap gap-2">
+                        <button
+                          onClick={() => setSelected((s) => { const n = new Set(s); g.photos.forEach((p) => (allSel ? n.delete(p.id) : n.add(p.id))); return n; })}
+                          className="btn-secondary py-1.5 text-xs"
+                        >
+                          {allSel ? 'Select none' : 'Select all'}
+                        </button>
+                        {movable > 0 && g.key !== 'untimed' ? (
+                          <button onClick={() => moveTo(g.key)} className="btn-primary py-1.5 text-xs"><MoveDown className="w-4 h-4" /> Move {movable} here</button>
+                        ) : (
+                          <button
+                            onClick={() => setPicker({ ids: g.photos.map((p) => p.id), dateHint: g.start ? localDate(g.start) : null })}
+                            className="btn-primary py-1.5 text-xs"
+                          >
+                            Assign to case
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {g.photos.map((p, i) => thumb(p, p.original_path, { selectable: true, onZoom: () => viewPhotos(g.photos, i, (x) => x.original_path) }))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">{g.photos.map((p) => thumb(p, p.original_path, { selectable: true }))}</div>
-                </div>
-              ))}
+                );
+              })}
+              {selected.size > 0 && (
+                <button onClick={() => moveTo('new')} className="w-full rounded-xl border-2 border-dashed border-sky-300 text-sky-700 font-semibold text-sm py-4 hover:bg-sky-50">
+                  + Move {selected.size} selected photo{selected.size === 1 ? '' : 's'} into a new group
+                </button>
+              )}
             </>
           )}
         </div>
@@ -488,7 +532,7 @@ export default function CasePhotos() {
                   <button onClick={() => setGallery({ images, start: 0 })} className="text-xs font-semibold text-slate-500 hover:text-slate-700">View</button>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {ordered.map((p) => thumb(p, p.presentation_path || p.clean_path, { selectable: true, caption: stageLabel(p.stage, p.stage_detail) }))}
+                  {ordered.map((p, i) => thumb(p, p.presentation_path || p.clean_path, { selectable: true, caption: stageLabel(p.stage, p.stage_detail), onZoom: () => setGallery({ images, start: i }) }))}
                 </div>
               </div>
             );
@@ -504,11 +548,7 @@ export default function CasePhotos() {
             {tab === 'inbox' ? (
               <>
                 <button onClick={() => setPicker({ ids: [...selected], dateHint: null })} className="btn-primary py-1.5">Assign to case</button>
-                <select value="" onChange={(e) => e.target.value && moveTo(e.target.value)} className="form-input w-auto py-1.5 text-sm" aria-label="Move to group">
-                  <option value="">Move to group…</option>
-                  <option value="new">New group</option>
-                  {groups.filter((g) => g.key !== 'untimed').map((g, i) => <option key={g.key} value={g.key}>Group {i + 1}{g.start ? ` · ${timeOf(g.start)}` : ''}</option>)}
-                </select>
+                <button onClick={() => moveTo('new')} className="btn-secondary py-1.5">New group</button>
                 <button onClick={discard} className="btn-secondary py-1.5 text-rose-600"><Trash2 className="w-4 h-4" /> Delete</button>
               </>
             ) : (

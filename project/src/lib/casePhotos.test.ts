@@ -168,3 +168,13 @@ describe('presentation copy settings', () => {
     expect(isEmptySpec({ shapes: [{ kind: 'arrow', x1: 0, y1: 0, x2: 1, y2: 1, color: '#fff' }] })).toBe(false);
   });
 });
+
+describe('moving and resizing boxes', () => {
+  it('keeps boxes inside the photo and not too small', async () => {
+    const { dragBox } = await import('./casePhotoModel');
+    const b = { x: 0.7, y: 0.7, w: 0.2, h: 0.2, mode: 'black' as const };
+    expect(dragBox(b, 'move', 0.5, 0.5)).toMatchObject({ x: expect.closeTo(0.8), y: expect.closeTo(0.8) });
+    expect(dragBox(b, 'move', -1, 0)).toMatchObject({ x: 0 });
+    expect(dragBox(b, 'resize', 0.5, -0.5)).toMatchObject({ w: expect.closeTo(0.3), h: 0.02 });
+  });
+});

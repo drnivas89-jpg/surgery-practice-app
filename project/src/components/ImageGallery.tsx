@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveAs } from 'file-saver';
 import { X, ChevronLeft, ChevronRight, Download, Columns2, Images } from 'lucide-react';
+import ZoomPan from './ZoomPan';
 
 export interface GalleryImage {
   url: string;
@@ -46,6 +47,23 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
 
   const current = images[index];
   const other = images[compareWith];
+
+  // Fit the photo to the space, then pinch / double-tap to zoom.
+  const area = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [loaded, setNatural] = useState<{ url: string; w: number; h: number } | null>(null);
+  const natural = loaded?.url === current.url ? loaded : null;
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compare]);
+  const fitted = natural && size.w > 0 ? (() => {
+    const s = Math.min((size.w - 8) / natural.w, (size.h - 40) / natural.h, 1.5);
+    return s > 0 ? { w: natural.w * s, h: natural.h * s } : null;
+  })() : null;
   const btn = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-white/90 hover:bg-white/10 transition disabled:opacity-40';
 
   return (
@@ -66,7 +84,7 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
 
       <div className="flex-1 min-h-0 flex items-center justify-center gap-3 px-3 relative">
         {images.length > 1 && (
-          <button onClick={prev} className="absolute left-2 z-10 p-2 rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Previous"><ChevronLeft className="w-6 h-6" /></button>
+          <button onClick={prev} className="absolute left-2 z-30 p-2 rounded-full bg-black/40 text-white hover:bg-white/20" aria-label="Previous"><ChevronLeft className="w-6 h-6" /></button>
         )}
         {compare ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full h-full py-2">
@@ -78,13 +96,19 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
             ))}
           </div>
         ) : (
-          <figure className="flex flex-col items-center justify-center max-h-full">
-            <img src={current.url} alt={current.caption} className="max-h-[78vh] max-w-full object-contain rounded-lg" />
+          <figure ref={area} className="flex flex-col items-center justify-center w-full h-full min-h-0 overflow-hidden py-2">
+            {natural && fitted ? (
+              <ZoomPan key={current.url} width={fitted.w} height={fitted.h} panWithOneFinger>
+                <img src={current.url} alt={current.caption} className="w-full h-full rounded-lg select-none" draggable={false} />
+              </ZoomPan>
+            ) : (
+              <img src={current.url} alt="" className="max-h-[70vh] max-w-full object-contain opacity-0 absolute" onLoad={(e) => setNatural({ url: current.url, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+            )}
             <figcaption className="text-sm text-white/80 mt-3 text-center">{current.caption}</figcaption>
           </figure>
         )}
         {images.length > 1 && (
-          <button onClick={next} className="absolute right-2 z-10 p-2 rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Next"><ChevronRight className="w-6 h-6" /></button>
+          <button onClick={next} className="absolute right-2 z-30 p-2 rounded-full bg-black/40 text-white hover:bg-white/20" aria-label="Next"><ChevronRight className="w-6 h-6" /></button>
         )}
       </div>
 

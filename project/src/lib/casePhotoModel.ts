@@ -214,7 +214,14 @@ export function boxFromDrag(x1: number, y1: number, x2: number, y2: number, mode
   return { x: ax, y: ay, w: bx - ax, h: by - ay, mode };
 }
 
-export const nextRotation = (r: PhotoEdits['rotation'] = 0): 0 | 90 | 180 | 270 => (((r + 90) % 360) as 0 | 90 | 180 | 270);
+/** Move or resize a box by a drag of (dx, dy), keeping it inside the photo and at least 2% in size. */
+export function dragBox(b: RedactBox, kind: 'move' | 'resize', dx: number, dy: number): RedactBox {
+  const c = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  if (kind === 'move') return { ...b, x: c(b.x + dx, 0, 1 - b.w), y: c(b.y + dy, 0, 1 - b.h) };
+  return { ...b, w: c(b.w + dx, 0.02, 1 - b.x), h: c(b.h + dy, 0.02, 1 - b.y) };
+}
+
+export const nextRotation =(r: PhotoEdits['rotation'] = 0): 0 | 90 | 180 | 270 => (((r + 90) % 360) as 0 | 90 | 180 | 270);
 
 /** When the original's orientation is rotated, existing boxes rotate with it (90° clockwise). */
 export const rotateBoxCW = (b: RedactBox): RedactBox => ({ x: 1 - b.y - b.h, y: b.x, w: b.h, h: b.w, mode: b.mode });
