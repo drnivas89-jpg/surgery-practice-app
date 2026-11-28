@@ -32,6 +32,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.Scope;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.face.Face;
@@ -88,12 +91,27 @@ public class ClinicalPhotosPlugin extends Plugin {
                 pendingDelete = null;
             }
         );
+        googleLauncher = getActivity().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> {
+                PluginCall call = pendingGoogle;
+                pendingGoogle = null;
+                if (call == null) return;
+                if (result.getResultCode() != Activity.RESULT_OK) { call.reject("Google sign-in was cancelled", "CANCELLED"); return; }
+                try {
+                    resolveGoogle(call, Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(result.getData()).getAccessToken());
+                } catch (Exception e) {
+                    call.reject("Google sign-in failed: " + e.getMessage());
+                }
+            }
+        );
         handleShareIntent(getActivity().getIntent());
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
+        if (handleOAuthRedirect(intent)) return;
         if (handleShareIntent(intent)) {
             JSObject data = new JSObject();
             data.put("count", shared.size());
@@ -311,6 +329,129 @@ public class ClinicalPhotosPlugin extends Plugin {
                 if (text != null) text.close();
             }
         }).start();
+    }
+
+    // ---------- Cloud storage: sign-in and uploads ----------
+
+    private ActivityResultLauncher<IntentSenderRequest> googleLauncher;
+    private PluginCall pendingGoogle;
+    private static final String OAUTH_SCHEME = "com.surgerypractice.app";
+
+    /**
+     * Google Drive access token for the doctor's own Google account (scope
+     * drive.file: the app only sees files it created). Uses Google's native
+     * sign-in — Google does not allow its sign-in page inside app web views.
+     */
+    @PluginMethod
+    public void googleAuthorize(PluginCall call) {
+        JSArray scopes = call.getArray("scopes");
+        List<Scope> list = new ArrayList<>();
+        try { for (int i = 0; i < scopes.length(); i++) list.add(new Scope(scopes.getString(i))); } catch (Exception e) { call.reject("Bad scopes"); return; }
+        AuthorizationRequest req = AuthorizationRequest.builder().setRequestedScopes(list).build();
+        Identity.getAuthorizationClient(getActivity()).authorize(req)
+            .addOnSuccessListener(result -> {
+                if (result.hasResolution() && result.getPendingIntent() != null) {
+                    if (!call.getBoolean("interactive", true)) { call.reject("Sign-in needed", "NEEDS_SIGN_IN"); return; }
+                    pendingGoogle = call;
+                    googleLauncher.launch(new IntentSenderRequest.Builder(result.getPendingIntent().getIntentSender()).build());
+                } else {
+                    resolveGoogle(call, result.getAccessToken());
+                }
+            })
+            .addOnFailureListener(e -> call.reject("Google sign-in failed: " + e.getMessage()));
+    }
+
+    private void resolveGoogle(PluginCall call, String token) {
+        if (token == null) { call.reject("No access token"); return; }
+        JSObject ret = new JSObject();
+        ret.put("accessToken", token);
+        call.resolve(ret);
+    }
+
+    /** Open a sign-in page in the phone's browser (OneDrive, Dropbox). */
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || !url.startsWith("https://")) { call.reject("https url required"); return; }
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
+    /** Sign-in pages return to com.surgerypractice.app://oauth?... ; pass the URL to the web side. */
+    private boolean handleOAuthRedirect(Intent intent) {
+        Uri data = intent != null ? intent.getData() : null;
+        if (data == null || !OAUTH_SCHEME.equals(data.getScheme()) || !"oauth".equals(data.getHost())) return false;
+        JSObject ev = new JSObject();
+        ev.put("url", data.toString());
+        notifyListeners("oauthRedirect", ev, true);
+        intent.setData(null);
+        return true;
+    }
+
+    /**
+     * HTTP request from native code: used for cloud uploads (S3, NAS/WebDAV,
+     * token endpoints) where a browser request would be blocked by the
+     * server's cross-origin rules. Body is sent as base64 bytes or text.
+     */
+    @PluginMethod
+    public void http(PluginCall call) {
+        String url = call.getString("url");
+        String method = call.getString("method", "GET");
+        JSObject headers = call.getObject("headers", new JSObject());
+        String bodyBase64 = call.getString("bodyBase64");
+        String bodyText = call.getString("bodyText");
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) { call.reject("url required"); return; }
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(60000);
+                setMethod(conn, method);
+                java.util.Iterator<String> keys = headers.keys();
+                while (keys.hasNext()) { String k = keys.next(); conn.setRequestProperty(k, headers.getString(k)); }
+                byte[] body = bodyBase64 != null ? Base64.decode(bodyBase64, Base64.DEFAULT) : bodyText != null ? bodyText.getBytes("UTF-8") : null;
+                if (body != null) {
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(body.length);
+                    try (OutputStream os = conn.getOutputStream()) { os.write(body); }
+                }
+                int status = conn.getResponseCode();
+                InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                String text = "";
+                if (in != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close();
+                    text = out.toString("UTF-8");
+                }
+                JSObject ret = new JSObject();
+                ret.put("status", status);
+                ret.put("body", text.length() > 200000 ? text.substring(0, 200000) : text);
+                String etag = conn.getHeaderField("ETag");
+                if (etag != null) ret.put("etag", etag);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Network error: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    /** HttpURLConnection rejects WebDAV verbs like MKCOL/PROPFIND; set them via reflection fallback. */
+    private static void setMethod(java.net.HttpURLConnection conn, String method) throws Exception {
+        try {
+            conn.setRequestMethod(method);
+        } catch (java.net.ProtocolException e) {
+            java.lang.reflect.Field f = java.net.HttpURLConnection.class.getDeclaredField("method");
+            f.setAccessible(true);
+            f.set(conn, method);
+        }
     }
 
     // ---------- App lock (fingerprint / face / phone PIN) ----------

@@ -15,6 +15,10 @@ interface ClinicalPhotosPlugin {
   clearShared(): Promise<void>;
   analyzeImage(o: { data: string }): Promise<{ faces: DetectedBox[]; lines: DetectedLine[] }>;
   addListener(event: 'sharedImages', fn: (d: { count: number }) => void): Promise<PluginListenerHandle>;
+  googleAuthorize(o: { scopes: string[]; interactive?: boolean }): Promise<{ accessToken: string }>;
+  openExternal(o: { url: string }): Promise<void>;
+  http(o: { method: string; url: string; headers?: Record<string, string>; bodyBase64?: string; bodyText?: string }): Promise<{ status: number; body: string; etag?: string }>;
+  addListener(event: 'oauthRedirect', fn: (d: { url: string }) => void): Promise<PluginListenerHandle>;
   canAuthenticate(): Promise<{ available: boolean; reason: '' | 'no-lock-set' | 'unsupported' }>;
   authenticate(o: { reason?: string }): Promise<{ success: boolean; message?: string }>;
 }

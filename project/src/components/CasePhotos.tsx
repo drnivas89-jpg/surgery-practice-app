@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckSquare, Clock, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { Camera, CheckSquare, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
+import CloudStorage from './CloudStorage';
+import { caseCloudStatus, syncToClouds } from '@/lib/cloud/sync';
+import { providerInfo } from '@/lib/cloud/providers';
+import { CLOUD_EVENT, loadConnections, ProviderKind } from '@/lib/cloud/store';
 import { useAuth } from '@/lib/auth';
 import {
   addPhotos, CasePhoto, CaseSurgery, clearDeviceUris, discardPhotos, flushQueue, listQueued, loadCasePhotos, QUEUE_EVENT, shareDeidentified, signedUrls, updatePhotos,
@@ -106,11 +110,11 @@ export default function CasePhotos() {
       const fresh = items.filter((it) => !known.has(it.uri));
       if (fresh.length) {
         const n = await importNative(fresh, true);
-        setNotice(`Imported ${n} photo${n === 1 ? '' : 's'} from â€œ${GALLERY_FOLDER}â€. Gallery photos may already be backed up to Google Photos â€” the in-app Camera avoids that.`);
+        setNotice(`Imported ${n} photo${n === 1 ? '' : 's'} from “${GALLERY_FOLDER}”. Gallery photos may already be backed up to Google Photos — the in-app Camera avoids that.`);
         setTab('inbox');
         await load();
       } else if (manual) {
-        setNotice(`No new photos in the â€œ${GALLERY_FOLDER}â€ folder.`);
+        setNotice(`No new photos in the “${GALLERY_FOLDER}” folder.`);
       }
     } catch (e) {
       if (manual) setError((e as Error).message?.includes('not allowed') ? 'Allow photo access in Android settings to import the gallery folder.' : (e as Error).message);
@@ -149,7 +153,7 @@ export default function CasePhotos() {
       const { deleted } = await ClinicalPhotos.deleteImages({ uris: done.map((p) => p.device_uri!) });
       if (deleted) {
         await clearDeviceUris(done.map((p) => p.id));
-        setNotice(`Deleted ${done.length} original${done.length === 1 ? '' : 's'} from the gallery â€” the de-identified copies are safely saved.`);
+        setNotice(`Deleted ${done.length} original${done.length === 1 ? '' : 's'} from the gallery — the de-identified copies are safely saved.`);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -160,6 +164,45 @@ export default function CasePhotos() {
   const caseNos = useMemo(() => caseNumbers(surgeries), [surgeries]);
   const surgeryById = useMemo(() => new Map(surgeries.map((s) => [s.id, s])), [surgeries]);
   const caseName = (s: CaseSurgery) => caseFolderName(s, caseNos.get(s.id));
+
+  // ---------- Each doctor's own cloud storage ----------
+  const [showCloud, setShowCloud] = useState(false);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [cloudKinds, setCloudKinds] = useState<ProviderKind[]>(() => (user ? loadConnections(user.id).map((c) => c.kind) : []));
+  useEffect(() => {
+    if (!user) return;
+    const sync = () => setCloudKinds(loadConnections(user.id).map((c) => c.kind));
+    window.addEventListener(CLOUD_EVENT, sync);
+    return () => window.removeEventListener(CLOUD_EVENT, sync);
+  }, [user]);
+
+  /** Copy approved photos to the doctor's connected clouds (fresh data, so it can run after any change). */
+  const backup = useCallback(async (interactive: boolean) => {
+    if (!user || loadConnections(user.id).length === 0 || backingUp.current) return;
+    backingUp.current = true;
+    try {
+      const res = await loadCasePhotos();
+      const approved = res.photos.filter((p) => p.status === 'approved');
+      if (!approved.length) return;
+      const nos = caseNumbers(res.surgeries);
+      const fresh = await signedUrls(approved.flatMap((p) => [p.clean_path, p.presentation_path].filter((x): x is string => !!x)));
+      const report = await syncToClouds(user.id, approved, new Map(res.surgeries.map((s) => [s.id, s])), (s) => caseFolderName(s, nos.get(s.id)), fresh, {
+        interactive, onProgress: (t) => setSyncing(`Backing up — ${t}`),
+      });
+      if (report.uploaded) setNotice(`Backed up ${report.uploaded} photo${report.uploaded === 1 ? '' : 's'} to your cloud storage.`);
+      if (report.needsReconnect.length) setError(`Cloud backup paused: sign in again to ${report.needsReconnect.map((k) => providerInfo(k).label).join(', ')} (Cloud storage button).`);
+      else if (report.errors.length) setError(`Cloud backup: ${report.errors[0]}`);
+      if (report.uploaded) load();
+    } catch (e) {
+      setError(`Cloud backup: ${(e as Error).message}`);
+    } finally {
+      backingUp.current = false;
+      setSyncing(null);
+    }
+  }, [user, load]);
+  const backingUp = useRef(false);
+  // Catch up whenever the page opens (e.g. after an approval made offline).
+  useEffect(() => { if (!loading) backup(false); }, [loading, backup]);
 
   const inbox = photos.filter((p) => p.status === 'pending' && !p.surgery_id);
   const groups = useMemo(() => groupPhotos(inbox, gap), [inbox, gap]);
@@ -237,7 +280,7 @@ export default function CasePhotos() {
   const [assistantPicker, setAssistantPicker] = useState(false);
   const beginAssistant = (s: CaseSurgery | null) => {
     setAssistantPicker(false);
-    // Label carries no patient identity â€” the assistant only sees the case number and procedure.
+    // Label carries no patient identity — the assistant only sees the case number and procedure.
     startAssistantMode({ surgeryId: s?.id || null, label: s ? caseName(s) : 'New photos (case to be chosen by the surgeon)' });
   };
 
@@ -302,12 +345,15 @@ export default function CasePhotos() {
         </div>
         <div className="flex gap-2">
           <button onClick={() => cameraInput.current?.click()} disabled={!!uploading} className="btn-primary"><Camera className="w-4 h-4" /> Camera</button>
+          <button onClick={() => setShowCloud(true)} className="btn-secondary" title="Copy approved photos to your own Google Drive, OneDrive, Dropbox, S3 or NAS">
+            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />} Cloud storage{cloudKinds.length ? ` (${cloudKinds.length})` : ''}
+          </button>
           <button onClick={() => setAssistantPicker(true)} className="btn-secondary" title="Hand the phone to an assistant: camera only, no patient records">
             <UserRoundCog className="w-4 h-4" /> Assistant mode
           </button>
           <button onClick={() => uploadInput.current?.click()} disabled={!!uploading} className="btn-secondary"><ImagePlus className="w-4 h-4" /> Add from gallery / WhatsApp</button>
           {native && (
-            <button onClick={() => importFolder(true)} disabled={!!uploading} className="btn-secondary" title={`Import photos you moved into the â€œ${GALLERY_FOLDER}â€ folder`}>
+            <button onClick={() => importFolder(true)} disabled={!!uploading} className="btn-secondary" title={`Import photos you moved into the “${GALLERY_FOLDER}” folder`}>
               <FolderOpen className="w-4 h-4" /> Import folder
             </button>
           )}
@@ -324,7 +370,7 @@ export default function CasePhotos() {
       )}
       {uploading && (
         <div className="card p-3 flex items-center gap-3 text-sm text-slate-600">
-          <Loader2 className="w-4 h-4 animate-spin text-sky-600" /> Saving photos privatelyâ€¦ {uploading.done}/{uploading.total}
+          <Loader2 className="w-4 h-4 animate-spin text-sky-600" /> Saving photos privately… {uploading.done}/{uploading.total}
         </div>
       )}
       {notice && <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800 flex items-start gap-2"><span className="flex-1">{notice}</span><button onClick={() => setNotice(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button></div>}
@@ -348,7 +394,7 @@ export default function CasePhotos() {
         <div className="space-y-3">
           {inbox.length === 0 ? (
             <div className="card p-8 text-center text-sm text-slate-500">
-              No new photos. Use <strong>Camera</strong> in theatre â€” photos taken here stay private and never go to your phone gallery.
+              No new photos. Use <strong>Camera</strong> in theatre — photos taken here stay private and never go to your phone gallery.
             </div>
           ) : (
             <>
@@ -364,10 +410,10 @@ export default function CasePhotos() {
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     <p className="font-semibold text-slate-700 text-sm">
                       {g.key === 'untimed' ? 'No capture time (WhatsApp / forwarded)' : g.start
-                        ? `Group ${gi + 1} Â· ${formatDate(localDate(g.start))} Â· ${timeOf(g.start)}${g.end && g.end.getTime() !== g.start.getTime() ? `â€“${timeOf(g.end)}` : ''}`
+                        ? `Group ${gi + 1} · ${formatDate(localDate(g.start))} · ${timeOf(g.start)}${g.end && g.end.getTime() !== g.start.getTime() ? `–${timeOf(g.end)}` : ''}`
                         : `Group ${gi + 1}`}
                     </p>
-                    <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}{g.manual ? ' Â· arranged by you' : ''}</span>
+                    <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}{g.manual ? ' · arranged by you' : ''}</span>
                     <button
                       onClick={() => setPicker({ ids: g.photos.map((p) => p.id), dateHint: g.start ? localDate(g.start) : null })}
                       className="ml-auto btn-primary py-1.5"
@@ -390,7 +436,7 @@ export default function CasePhotos() {
               <div className="flex flex-wrap items-center gap-2 mb-3">
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-700 text-sm truncate">{caseName(surgery)}</p>
-                  <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || 'â€”'} Â· {list.length} photo{list.length === 1 ? '' : 's'} Â· viewed {list.filter((p) => p.edits?.viewed).length}/{list.length}</p>
+                  <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || '—'} · {list.length} photo{list.length === 1 ? '' : 's'} · viewed {list.filter((p) => p.edits?.viewed).length}/{list.length}</p>
                 </div>
                 <button onClick={() => run(updatePhotos(list.map((p) => p.id), { surgery_id: null }))} className="ml-auto btn-secondary py-1.5" title="Send back to Inbox"><Undo2 className="w-4 h-4" /> Unassign</button>
                 <button onClick={() => setReviewing(surgery.id)} className="btn-primary py-1.5"><ShieldCheck className="w-4 h-4" /> Review</button>
@@ -404,7 +450,7 @@ export default function CasePhotos() {
           <div className="card p-3 flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Patient, diagnosis, procedure or case numberâ€¦" className="form-input pl-9" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Patient, diagnosis, procedure or case number…" className="form-input pl-9" />
             </div>
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="form-input w-auto" aria-label="From date" />
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="form-input w-auto" aria-label="To date" />
@@ -423,8 +469,16 @@ export default function CasePhotos() {
                   <FolderOpen className="w-4 h-4 text-amber-500" />
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-700 text-sm truncate">{caseName(surgery)}</p>
-                    <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || 'â€”'}{surgery.patient?.diagnosis ? ` Â· ${surgery.patient.diagnosis}` : ''}</p>
+                    <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || '—'}{surgery.patient?.diagnosis ? ` · ${surgery.patient.diagnosis}` : ''}</p>
                   </div>
+                  {cloudKinds.length > 0 && (() => {
+                    const st = caseCloudStatus(ordered, cloudKinds);
+                    return (
+                      <span className={`text-[11px] font-semibold rounded-full px-2 py-0.5 inline-flex items-center gap-1 ${st.saved === st.total ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`} title="Copies in your own cloud storage">
+                        <Cloud className="w-3 h-3" /> Saved to {st.saved} of {st.total}
+                      </span>
+                    );
+                  })()}
                   <button
                     onClick={() => setSelected((s) => { const n = new Set(s); ordered.forEach((p) => (allSel ? n.delete(p.id) : n.add(p.id))); return n; })}
                     className="ml-auto text-xs font-semibold text-sky-600"
@@ -451,9 +505,9 @@ export default function CasePhotos() {
               <>
                 <button onClick={() => setPicker({ ids: [...selected], dateHint: null })} className="btn-primary py-1.5">Assign to case</button>
                 <select value="" onChange={(e) => e.target.value && moveTo(e.target.value)} className="form-input w-auto py-1.5 text-sm" aria-label="Move to group">
-                  <option value="">Move to groupâ€¦</option>
+                  <option value="">Move to group…</option>
                   <option value="new">New group</option>
-                  {groups.filter((g) => g.key !== 'untimed').map((g, i) => <option key={g.key} value={g.key}>Group {i + 1}{g.start ? ` Â· ${timeOf(g.start)}` : ''}</option>)}
+                  {groups.filter((g) => g.key !== 'untimed').map((g, i) => <option key={g.key} value={g.key}>Group {i + 1}{g.start ? ` · ${timeOf(g.start)}` : ''}</option>)}
                 </select>
                 <button onClick={discard} className="btn-secondary py-1.5 text-rose-600"><Trash2 className="w-4 h-4" /> Delete</button>
               </>
@@ -474,7 +528,7 @@ export default function CasePhotos() {
       {picker && <CasePicker surgeries={surgeries} caseName={caseName} dateHint={picker.dateHint} onPick={assign} onClose={() => setPicker(null)} suggestions={suggestions} suggesting={suggesting} />}
       {assistantPicker && (
         <CasePicker
-          title="Assistant mode â€” which case?"
+          title="Assistant mode — which case?"
           surgeries={surgeries}
           caseName={caseName}
           dateHint={localDate(new Date())}
@@ -490,12 +544,15 @@ export default function CasePhotos() {
           photos={[...reviewCase.photos].sort((a, b) => (a.taken_at || a.created_at).localeCompare(b.taken_at || b.created_at))}
           urls={urls}
           onClose={() => { setReviewing(null); if (justApproved.current) { justApproved.current = false; deleteOriginals(); } }}
-          onApproved={() => { justApproved.current = true; load(); }}
+          onApproved={() => { justApproved.current = true; load().then(() => backup(false)); }}
         />
       )}
-      {labelling && <LabelEditor photos={labelling} urls={urls} onClose={() => setLabelling(null)} onSaved={() => { setSelected(new Set()); load(); }} />}
+      {labelling && <LabelEditor photos={labelling} urls={urls} onClose={() => setLabelling(null)} onSaved={() => { setSelected(new Set()); load().then(() => backup(false)); }} />}
+      {showCloud && user && (
+        <CloudStorage userId={user.id} onClose={() => setShowCloud(false)} onSyncNow={() => backup(true)} syncing={syncing} />
+      )}
       {editing && editing.clean_path && urls[editing.clean_path] && (
-        <PhotoStudio photo={editing} cleanUrl={urls[editing.clean_path]} onClose={() => setEditing(null)} onSaved={() => { setSelected(new Set()); load(); }} />
+        <PhotoStudio photo={editing} cleanUrl={urls[editing.clean_path]} onClose={() => setEditing(null)} onSaved={() => { setSelected(new Set()); load().then(() => backup(false)); }} />
       )}
       {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} onClose={() => setGallery(null)} />}
     </div>
@@ -525,7 +582,7 @@ function CasePicker({ surgeries, caseName, dateHint, onPick, onClose, title = 'C
     .slice(0, 40);
   const row = (s: CaseSurgery) => (
     <button key={s.id} onClick={() => onPick(s.id)} className="w-full text-left rounded-lg px-3 py-2.5 hover:bg-sky-50 border border-transparent hover:border-sky-200">
-      <p className="text-sm font-medium text-slate-800">{s.patient?.patient_name || 'Unknown patient'} â€” {s.procedure_name || 'Procedure'}</p>
+      <p className="text-sm font-medium text-slate-800">{s.patient?.patient_name || 'Unknown patient'} — {s.procedure_name || 'Procedure'}</p>
       <p className="text-xs text-slate-400">{caseName(s)}</p>
     </button>
   );
@@ -536,7 +593,7 @@ function CasePicker({ surgeries, caseName, dateHint, onPick, onClose, title = 'C
           <h2 className="text-lg font-semibold text-slate-800">{title}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label="Close"><X className="w-5 h-5" /></button>
         </div>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patient, procedure, case numberâ€¦" className="form-input mb-3" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patient, procedure, case number…" className="form-input mb-3" />
         <div className="overflow-y-auto space-y-3 min-h-0">
           {onNone && !query && (
             <button onClick={onNone} className="w-full text-left rounded-lg px-3 py-2.5 border border-dashed border-slate-300 hover:bg-slate-50">
@@ -548,7 +605,7 @@ function CasePicker({ surgeries, caseName, dateHint, onPick, onClose, title = 'C
             <div className="rounded-xl bg-sky-50 border border-sky-200 p-1.5">
               <p className="text-[11px] font-semibold uppercase text-sky-700 px-1.5 py-1">Suggested from the photos</p>
               {suggesting ? (
-                <p className="text-xs text-sky-700 px-1.5 pb-1.5 inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the operative note on this phoneâ€¦</p>
+                <p className="text-xs text-sky-700 px-1.5 pb-1.5 inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the operative note on this phone…</p>
               ) : suggestions!.map(({ surgery: s, reason }) => (
                 <div key={s.id}>
                   {row(s)}
@@ -559,7 +616,7 @@ function CasePicker({ surgeries, caseName, dateHint, onPick, onClose, title = 'C
           )}
           {onDay.length > 0 && !query && (
             <div>
-              <p className="text-[11px] font-semibold uppercase text-slate-400 mb-1">OT list Â· {formatDate(dateHint)}</p>
+              <p className="text-[11px] font-semibold uppercase text-slate-400 mb-1">OT list · {formatDate(dateHint)}</p>
               {onDay.map(row)}
             </div>
           )}

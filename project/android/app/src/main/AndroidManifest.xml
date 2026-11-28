@@ -36,6 +36,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+
+            <!-- OneDrive / Dropbox sign-in returns here: com.surgerypractice.app://oauth?... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.surgerypractice.app" android:host="oauth" />
+            </intent-filter>
         </activity>
 
         <provider

@@ -25,6 +25,8 @@ export interface CasePhoto {
   label: unknown;
   reviewed_at: string | null;
   device_uri: string | null;
+  /** Which of the doctor's own clouds already hold this photo (optional until the 20261128 update). */
+  cloud_copies?: Partial<Record<'gdrive' | 'onedrive' | 'dropbox' | 's3' | 'webdav', { clean?: boolean; presentation?: string; at?: string }>>;
   created_at: string;
 }
 
