@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useState, useRef, ReactNode } fro
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { clearOfflineData } from './offline';
+import { isNativeApp } from './native';
+import { isAssistantMode } from './assistantMode';
 import { Lock } from 'lucide-react';
 
 interface AuthContextValue {
@@ -65,6 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     events.forEach((e) => window.addEventListener(e, resetTimer, { passive: true }));
 
     const interval = window.setInterval(() => {
+      // Android app: the fingerprint/PIN lock (NativeAppLock) does this job.
+      // Assistant mode: the assistant can't know the password; leaving that
+      // screen already needs the surgeon's unlock.
+      if (isNativeApp() || isAssistantMode()) { lastActivityRef.current = Date.now(); return; }
       if (Date.now() - lastActivityRef.current >= INACTIVITY_TIMEOUT_MS) {
         setLocked(true);
       }

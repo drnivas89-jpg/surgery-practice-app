@@ -126,3 +126,27 @@ describe('automatic redaction suggestions', () => {
     expect(s.looksLikeNote).toBe(false);
   });
 });
+
+describe('suggesting the case from the operative note', () => {
+  const s = (id: string, name: string, uid: string, proc: string) => ({ id, procedure_name: proc, patient: { patient_name: name, unique_id: uid } });
+  const ot = [
+    s('a', 'Suresh Babu', 'GH-1001', 'Open mesh hernioplasty'),
+    s('b', 'Meena Devi', 'GH-1002', 'Laparoscopic appendectomy'),
+    s('c', 'Babu Raj', 'GH-1003', 'Excision of lipoma'),
+  ];
+  it('ranks the patient whose name and ID appear first', async () => {
+    const { suggestCases } = await import('./casePhotoModel');
+    const r = suggestCases('OPERATIVE NOTE\nName: SURESH BABU 54/M\nIP No GH 1001\nProcedure: Lichtenstein hernioplasty', ot);
+    expect(r[0].surgery.id).toBe('a');
+    expect(r[0].reason).toMatch(/hospital ID \+ name/);
+    expect(r.map((x) => x.surgery.id)).toContain('c'); // shares "Babu", ranked lower
+  });
+  it('suggests nothing from procedure words alone', async () => {
+    const { suggestCases } = await import('./casePhotoModel');
+    expect(suggestCases('Laparoscopic appendectomy, uneventful', ot)).toEqual([]);
+  });
+  it('does not match partial words', async () => {
+    const { suggestCases } = await import('./casePhotoModel');
+    expect(suggestCases('Meenakshi ward', ot)).toEqual([]);
+  });
+});

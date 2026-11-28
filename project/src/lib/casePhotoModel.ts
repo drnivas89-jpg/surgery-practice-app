@@ -29,6 +29,36 @@ export interface PhotoEdits {
   autoFound?: { faces: number; lines: number };
 }
 
+// ---------- Suggest the case from text read off the photos ----------
+
+export interface SuggestableSurgery { id: string; procedure_name: string; patient: { patient_name: string; unique_id: string } | null }
+
+/**
+ * Rank surgeries by how well text read from the photos (usually the
+ * operative note) matches them: patient name words and hospital ID count
+ * most; procedure words help break ties. Returns up to 3 with a reason.
+ */
+export function suggestCases<T extends SuggestableSurgery>(text: string, surgeries: T[]): { surgery: T; reason: string }[] {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const compact = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const scored = surgeries.map((s) => {
+    const nameWords = (s.patient?.patient_name || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+    const nameHits = nameWords.filter((w) => t.includes(` ${w} `));
+    const uid = (s.patient?.unique_id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const uidHit = uid.length >= 3 && compact.includes(uid);
+    const procWords = (s.procedure_name || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 5);
+    const procHits = procWords.filter((w) => t.includes(w)).length;
+    const score = nameHits.length * 2 + (uidHit ? 5 : 0) + procHits * 0.5;
+    const reason = [uidHit && 'hospital ID', nameHits.length && 'name', procHits && 'procedure'].filter(Boolean).join(' + ');
+    return { surgery: s, score, reason, strong: uidHit || nameHits.length > 0 };
+  });
+  return scored
+    .filter((x) => x.strong && x.score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map(({ surgery, reason }) => ({ surgery, reason: `${reason} found in the photos` }));
+}
+
 // ---------- Automatic suggestions from on-device detection ----------
 
 interface Found { x: number; y: number; w: number; h: number }

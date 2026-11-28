@@ -15,6 +15,8 @@ interface ClinicalPhotosPlugin {
   clearShared(): Promise<void>;
   analyzeImage(o: { data: string }): Promise<{ faces: DetectedBox[]; lines: DetectedLine[] }>;
   addListener(event: 'sharedImages', fn: (d: { count: number }) => void): Promise<PluginListenerHandle>;
+  canAuthenticate(): Promise<{ available: boolean; reason: '' | 'no-lock-set' | 'unsupported' }>;
+  authenticate(o: { reason?: string }): Promise<{ success: boolean; message?: string }>;
 }
 
 export const ClinicalPhotos = registerPlugin<ClinicalPhotosPlugin>('ClinicalPhotos');
@@ -35,6 +37,7 @@ export async function nativeFile(uri: string, name: string): Promise<File> {
 }
 
 const REMINDER_ID = 7001;
+const SORT_ID = 7002;
 
 /**
  * One local notification at 7 pm while photo cases wait for review
@@ -45,7 +48,7 @@ export async function scheduleReviewReminder(reviewCases: number, inbox: number)
   if (!isNativeApp()) return;
   try {
     const { LocalNotifications } = await import('@capacitor/local-notifications');
-    await LocalNotifications.cancel({ notifications: [{ id: REMINDER_ID }] });
+    await LocalNotifications.cancel({ notifications: [{ id: REMINDER_ID }, { id: SORT_ID }] });
     if (reviewCases === 0 && inbox === 0) return;
     const perm = await LocalNotifications.checkPermissions();
     if (perm.display !== 'granted' && (await LocalNotifications.requestPermissions()).display !== 'granted') return;
@@ -56,9 +59,18 @@ export async function scheduleReviewReminder(reviewCases: number, inbox: number)
       reviewCases > 0 && `${reviewCases} case${reviewCases === 1 ? '' : 's'} waiting for review`,
       inbox > 0 && `${inbox} photo${inbox === 1 ? '' : 's'} to sort`,
     ].filter(Boolean);
-    await LocalNotifications.schedule({
-      notifications: [{ id: REMINDER_ID, title: 'Case Photos', body: `${parts.join(' · ')}.`, schedule: { at, allowWhileIdle: true } }],
-    });
+    const notifications = [{ id: REMINDER_ID, title: 'Case Photos', body: `${parts.join(' · ')}.`, schedule: { at, allowWhileIdle: true } }];
+    // New photos with no case yet: a quick nudge 30 minutes later, while the
+    // OT list is fresh in mind (replaced each time the app is opened).
+    if (inbox > 0) {
+      notifications.push({
+        id: SORT_ID,
+        title: 'Photos need a case',
+        body: `${inbox} new photo${inbox === 1 ? '' : 's'} — tap to pick the patient from today's OT list.`,
+        schedule: { at: new Date(Date.now() + 30 * 60_000), allowWhileIdle: true },
+      });
+    }
+    await LocalNotifications.schedule({ notifications });
   } catch {
     /* notifications unavailable — the Dashboard alert still shows */
   }

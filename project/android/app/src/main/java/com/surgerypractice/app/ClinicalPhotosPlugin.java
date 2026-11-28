@@ -18,6 +18,10 @@ import android.webkit.MimeTypeMap;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -307,6 +311,57 @@ public class ClinicalPhotosPlugin extends Plugin {
                 if (text != null) text.close();
             }
         }).start();
+    }
+
+    // ---------- App lock (fingerprint / face / phone PIN) ----------
+
+    private static final int AUTHENTICATORS =
+        BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+    /** {available: true} when the phone has a fingerprint, face or screen lock the app can use. */
+    @PluginMethod
+    public void canAuthenticate(PluginCall call) {
+        int status = BiometricManager.from(getContext()).canAuthenticate(AUTHENTICATORS);
+        JSObject ret = new JSObject();
+        ret.put("available", status == BiometricManager.BIOMETRIC_SUCCESS);
+        ret.put("reason", status == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ? "no-lock-set" : status == BiometricManager.BIOMETRIC_SUCCESS ? "" : "unsupported");
+        call.resolve(ret);
+    }
+
+    /** Shows Android's own unlock sheet; resolves {success}. */
+    @PluginMethod
+    public void authenticate(PluginCall call) {
+        String reason = call.getString("reason", "Unlock Surgery Practice");
+        getActivity().runOnUiThread(() -> {
+            try {
+                BiometricPrompt prompt = new BiometricPrompt(
+                    (FragmentActivity) getActivity(),
+                    ContextCompat.getMainExecutor(getContext()),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            JSObject ret = new JSObject();
+                            ret.put("success", true);
+                            call.resolve(ret);
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int code, CharSequence msg) {
+                            JSObject ret = new JSObject();
+                            ret.put("success", false);
+                            ret.put("message", msg.toString());
+                            call.resolve(ret);
+                        }
+                    });
+                prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Surgery Practice")
+                    .setSubtitle(reason)
+                    .setAllowedAuthenticators(AUTHENTICATORS)
+                    .build());
+            } catch (Exception e) {
+                call.reject("Unlock unavailable: " + e.getMessage());
+            }
+        });
     }
 
     // ---------- helpers ----------

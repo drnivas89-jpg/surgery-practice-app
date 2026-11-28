@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { readCaptureTime } from './exif';
 import type { PhotoEdits, PhotoLabel, Stage } from './casePhotoModel';
 import { renderClean, renderLabelled } from './photoRender';
+import { enqueue, listQueued, notifyQueue, QueuedPhoto, removeQueued } from './photoQueue';
 
 export const BUCKET = 'surgery-images';
 
@@ -65,30 +66,69 @@ export async function signedUrls(paths: string[]): Promise<Record<string, string
 const ext = (f: File) => (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
 
 /** Store originals privately and create pending rows. Returns how many failed. */
-/** deviceUris (Android app): gallery originals, remembered so they can be deleted after approval. */
-export async function addPhotos(userId: string, files: File[], source: 'camera' | 'upload', onProgress?: (done: number) => void, deviceUris?: (string | null)[]) {
-  let failed = 0;
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const id = crypto.randomUUID();
-    // Camera shots have a reliable capture time even if EXIF is missing;
-    // uploads without EXIF (WhatsApp) stay untimed and are assigned by hand.
-    const taken = (await readCaptureTime(file)) || (source === 'camera' ? new Date(file.lastModified || Date.now()) : null);
-    const path = `${userId}/case-photos/originals/${id}.${ext(file)}`;
-    const up = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || 'image/jpeg' });
-    if (up.error) { failed++; onProgress?.(i + 1); continue; }
-    const { error } = await supabase.from('case_photos').insert({
-      id, source, taken_at: taken ? taken.toISOString() : null, original_path: path,
-      ...(deviceUris?.[i] ? { device_uri: deviceUris[i] } : {}),
-    });
-    if (error) {
-      await supabase.storage.from(BUCKET).remove([path]);
-      throw new Error(friendlyPhotoError(error.message));
-    }
-    onProgress?.(i + 1);
-  }
-  return failed;
+/** Upload one queued photo. Safe to repeat: fixed id, storage upsert, insert-if-absent. */
+async function uploadQueued(q: QueuedPhoto) {
+  // Camera shots have a reliable capture time even if EXIF is missing;
+  // uploads without EXIF (WhatsApp) stay untimed and are assigned by hand.
+  const taken = (await readCaptureTime(q.file)) || (q.source === 'camera' ? new Date(q.file.lastModified || q.addedAt) : null);
+  const path = `${q.userId}/case-photos/originals/${q.id}.${ext(q.file)}`;
+  const up = await supabase.storage.from(BUCKET).upload(path, q.file, { upsert: true, contentType: q.file.type || 'image/jpeg' });
+  if (up.error) throw new Error(up.error.message);
+  const { error } = await supabase.from('case_photos').upsert({
+    id: q.id, source: q.source, taken_at: taken ? taken.toISOString() : null, original_path: path,
+    ...(q.deviceUri ? { device_uri: q.deviceUri } : {}),
+    ...(q.surgeryId ? { surgery_id: q.surgeryId } : {}),
+  }, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw new Error(friendlyPhotoError(error.message));
 }
+
+let flushing: Promise<{ uploaded: number; waiting: number; error: string | null }> | null = null;
+
+/** Upload everything waiting in the on-device queue, oldest first; stops at the first failure. */
+export function flushQueue(userId: string, onProgress?: (done: number, total: number) => void) {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    const items = await listQueued(userId);
+    let uploaded = 0;
+    let error: string | null = null;
+    for (const q of items) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) { error = 'offline'; break; }
+      try {
+        await uploadQueued(q);
+        await removeQueued(q.id);
+        uploaded++;
+        onProgress?.(uploaded, items.length);
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+        break;
+      }
+    }
+    notifyQueue();
+    return { uploaded, waiting: items.length - uploaded, error };
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+/**
+ * Save photos to the on-device queue, then try to upload them.
+ * deviceUris (Android app): gallery originals, remembered so they can be deleted after approval.
+ * surgeryId: file straight into a case (Assistant mode).
+ */
+export async function addPhotos(
+  userId: string,
+  files: File[],
+  opts: { source: 'camera' | 'upload'; deviceUris?: (string | null)[]; surgeryId?: string | null; onProgress?: (done: number, total: number) => void },
+) {
+  const now = Date.now();
+  await enqueue(files.map((file, i) => ({
+    id: crypto.randomUUID(), userId, file, source: opts.source,
+    deviceUri: opts.deviceUris?.[i] || null, surgeryId: opts.surgeryId || null, addedAt: now + i,
+  })));
+  notifyQueue();
+  return flushQueue(userId, opts.onProgress);
+}
+
+export { listQueued, QUEUE_EVENT } from './photoQueue';
 
 export async function updatePhotos(ids: string[], patch: Partial<Pick<CasePhoto, 'surgery_id' | 'group_hint' | 'stage' | 'stage_detail' | 'edits'>>) {
   if (ids.length === 0) return null;

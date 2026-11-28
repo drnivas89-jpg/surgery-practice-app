@@ -4,6 +4,8 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import Auth from '@/components/Auth';
 import Layout, { View } from '@/components/Layout';
 import ResetPassword from '@/components/ResetPassword';
+import NativeAppLock from '@/components/NativeAppLock';
+import { ASSISTANT_EVENT, AssistantSession, getAssistantSession } from '@/lib/assistantMode';
 
 // Each page is its own download, fetched the first time it's opened, so
 // the app starts quickly (PDF/Excel libraries only load where they're used).
@@ -18,6 +20,7 @@ const SurgicalLogbook = lazy(() => import('@/components/SurgicalLogbook'));
 const COLDashboard = lazy(() => import('@/components/COLDashboard'));
 const Sharing = lazy(() => import('@/components/Sharing'));
 const Publications = lazy(() => import('@/components/Publications'));
+const AssistantCamera = lazy(() => import('@/components/AssistantCamera'));
 
 const Spinner = () => (
   <div className="flex items-center justify-center h-64">
@@ -31,7 +34,15 @@ function AppContent() {
   const [focusPatientId, setFocusPatientId] = useState<string | null>(null);
   const openPatient = (id: string) => { setFocusPatientId(id); setView('patients'); };
 
-  // Android app: photos shared into the app (WhatsApp → Share) open Case Photos.
+  const [assistant, setAssistant] = useState<AssistantSession | null>(getAssistantSession);
+  useEffect(() => {
+    const sync = () => setAssistant(getAssistantSession());
+    window.addEventListener(ASSISTANT_EVENT, sync);
+    return () => window.removeEventListener(ASSISTANT_EVENT, sync);
+  }, []);
+
+  // Android app: photos shared into the app (WhatsApp → Share) and taps on
+  // the Case Photos reminders open Case Photos.
   useEffect(() => {
     if (!isNativeApp() || !session) return;
     ClinicalPhotos.getSharedImages().then(({ items }) => { if (items.length) setView('photos'); }).catch(() => {});
@@ -39,7 +50,9 @@ function AppContent() {
       setView('photos');
       window.dispatchEvent(new Event(SHARED_EVENT));
     });
-    return () => { handle.then((h) => h.remove()); };
+    const tap = import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
+      LocalNotifications.addListener('localNotificationActionPerformed', () => setView('photos')));
+    return () => { handle.then((h) => h.remove()); tap.then((h) => h.remove()).catch(() => {}); };
   }, [session]);
 
   if (loading) {
@@ -58,7 +71,17 @@ function AppContent() {
     return <Auth />;
   }
 
+  if (assistant) {
+    return (
+      <Suspense fallback={<Spinner />}>
+        <AssistantCamera session={assistant} />
+      </Suspense>
+    );
+  }
+
   return (
+    <>
+    <NativeAppLock />
     <Layout current={view} onNavigate={setView} onOpenPatient={openPatient}>
       <Suspense fallback={<Spinner />}>
         {view === 'dashboard' && <Dashboard onNavigate={setView} />}
@@ -74,6 +97,7 @@ function AppContent() {
         {view === 'photos' && <CasePhotos />}
       </Suspense>
     </Layout>
+    </>
   );
 }
 
