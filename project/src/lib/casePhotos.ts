@@ -21,6 +21,7 @@ export interface CasePhoto {
   presentation_path: string | null;
   label: PhotoLabel | null;
   reviewed_at: string | null;
+  device_uri: string | null;
   created_at: string;
 }
 
@@ -64,7 +65,8 @@ export async function signedUrls(paths: string[]): Promise<Record<string, string
 const ext = (f: File) => (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
 
 /** Store originals privately and create pending rows. Returns how many failed. */
-export async function addPhotos(userId: string, files: File[], source: 'camera' | 'upload', onProgress?: (done: number) => void) {
+/** deviceUris (Android app): gallery originals, remembered so they can be deleted after approval. */
+export async function addPhotos(userId: string, files: File[], source: 'camera' | 'upload', onProgress?: (done: number) => void, deviceUris?: (string | null)[]) {
   let failed = 0;
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -75,7 +77,10 @@ export async function addPhotos(userId: string, files: File[], source: 'camera' 
     const path = `${userId}/case-photos/originals/${id}.${ext(file)}`;
     const up = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || 'image/jpeg' });
     if (up.error) { failed++; onProgress?.(i + 1); continue; }
-    const { error } = await supabase.from('case_photos').insert({ id, source, taken_at: taken ? taken.toISOString() : null, original_path: path });
+    const { error } = await supabase.from('case_photos').insert({
+      id, source, taken_at: taken ? taken.toISOString() : null, original_path: path,
+      ...(deviceUris?.[i] ? { device_uri: deviceUris[i] } : {}),
+    });
     if (error) {
       await supabase.storage.from(BUCKET).remove([path]);
       throw new Error(friendlyPhotoError(error.message));
@@ -151,4 +156,11 @@ export async function shareDeidentified(items: { url: string; name: string }[]) 
   }
   const { saveAs } = await import('file-saver');
   files.forEach((f) => saveAs(f, f.name));
+}
+
+/** Forget gallery originals once Android confirms they were deleted. */
+export async function clearDeviceUris(ids: string[]) {
+  if (ids.length === 0) return null;
+  const { error } = await supabase.from('case_photos').update({ device_uri: null }).in('id', ids);
+  return error ? friendlyPhotoError(error.message) : null;
 }

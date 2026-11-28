@@ -33,8 +33,12 @@ CREATE TABLE IF NOT EXISTS case_photos (
   presentation_path text,
   label jsonb,
   reviewed_at timestamptz,
+  -- Android app only: content:// URI of the gallery original this photo was
+  -- imported from, so it can be deleted from the phone after approval.
+  device_uri text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS device_uri text;
 
 ALTER TABLE case_photos ENABLE ROW LEVEL SECURITY;
 

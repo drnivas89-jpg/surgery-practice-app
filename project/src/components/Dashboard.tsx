@@ -12,6 +12,7 @@ import { buildDashboardAlerts, DashboardAlert } from '@/lib/alerts';
 import { buildHospitalSummaries, SURGERY_CATEGORIES, LEAVE_BREAKDOWN_KEYS, LeaveBreakdown } from '@/lib/hospitalSummary';
 import { View } from './Layout';
 import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal';
+import { scheduleReviewReminder } from '@/lib/native';
 import {
   Calendar, AlertTriangle, Zap, IndianRupee, Users, Activity, GraduationCap, ChevronLeft, ChevronRight, ArrowRight, Plane,
   PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, Camera, PenLine,
@@ -99,7 +100,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       // Works before the case_photos migration too: an error just means no alert.
       supabase.from('case_photos').select('surgery_id').eq('status', 'pending').then(({ data, error }) => {
         if (error || !data) return;
-        setPhotosPending({ inbox: data.filter((r) => !r.surgery_id).length, reviewCases: new Set(data.filter((r) => r.surgery_id).map((r) => r.surgery_id)).size });
+        const pending = { inbox: data.filter((r) => !r.surgery_id).length, reviewCases: new Set(data.filter((r) => r.surgery_id).map((r) => r.surgery_id)).size };
+        setPhotosPending(pending);
+        scheduleReviewReminder(pending.reviewCases, pending.inbox);
       });
       setPatients(p || []);
       setHospitals(h || []);

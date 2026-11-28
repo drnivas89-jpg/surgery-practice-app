@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { ClinicalPhotos, isNativeApp, SHARED_EVENT } from '@/lib/native';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import Auth from '@/components/Auth';
 import Layout, { View } from '@/components/Layout';
@@ -29,6 +30,17 @@ function AppContent() {
   const [view, setView] = useState<View>('dashboard');
   const [focusPatientId, setFocusPatientId] = useState<string | null>(null);
   const openPatient = (id: string) => { setFocusPatientId(id); setView('patients'); };
+
+  // Android app: photos shared into the app (WhatsApp → Share) open Case Photos.
+  useEffect(() => {
+    if (!isNativeApp() || !session) return;
+    ClinicalPhotos.getSharedImages().then(({ items }) => { if (items.length) setView('photos'); }).catch(() => {});
+    const handle = ClinicalPhotos.addListener('sharedImages', () => {
+      setView('photos');
+      window.dispatchEvent(new Event(SHARED_EVENT));
+    });
+    return () => { handle.then((h) => h.remove()); };
+  }, [session]);
 
   if (loading) {
     return (

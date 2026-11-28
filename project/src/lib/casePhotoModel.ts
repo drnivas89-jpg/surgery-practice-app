@@ -19,8 +19,54 @@ export const stageLabel = (stage: string | null | undefined, detail = '') => {
 };
 
 /** Redaction box in 0..1 coordinates of the ROTATED image. */
-export interface RedactBox { x: number; y: number; w: number; h: number; mode: 'black' | 'blur' }
-export interface PhotoEdits { rotation?: 0 | 90 | 180 | 270; boxes?: RedactBox[]; viewed?: boolean }
+export interface RedactBox { x: number; y: number; w: number; h: number; mode: 'black' | 'blur'; auto?: boolean }
+export interface PhotoEdits {
+  rotation?: 0 | 90 | 180 | 270;
+  boxes?: RedactBox[];
+  viewed?: boolean;
+  /** On-device detection has run for this photo (Android app). */
+  autoDone?: boolean;
+  autoFound?: { faces: number; lines: number };
+}
+
+// ---------- Automatic suggestions from on-device detection ----------
+
+interface Found { x: number; y: number; w: number; h: number }
+
+const LABEL_RE = /\b(name|pt\.?\s*name|patient|uhid|mrn|mr\s*no|ip\s*no|op\s*no|i\.?p\.?\s*no|reg(istration)?\s*no|hosp(ital)?\s*no|id\s*no|age\s*\/\s*sex|mobile|phone|ph\.?|contact|address|s\/o|d\/o|w\/o)\b/i;
+const PHONE_RE = /(\+?91[\s-]?)?[6-9]\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/;
+const LONG_NUMBER_RE = /\d[\d\s/-]{5,}\d/; // 7+ characters of digits: IDs, phone, IP numbers
+
+const pad = (b: Found, px: number, py: number) => {
+  const x = Math.max(0, b.x - b.w * px);
+  const y = Math.max(0, b.y - b.h * py);
+  return { x, y, w: Math.min(1, b.x + b.w * (1 + px)) - x, h: Math.min(1, b.y + b.h * (1 + py)) - y };
+};
+
+/** True when a recognised text line could identify the patient. */
+export function isIdentifyingLine(text: string, patient: { name?: string | null; uniqueId?: string | null }): boolean {
+  const t = text.toLowerCase();
+  const nameParts = (patient.name || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+  if (nameParts.some((w) => t.includes(w))) return true;
+  const uid = (patient.uniqueId || '').toLowerCase().replace(/\s+/g, '');
+  if (uid.length >= 3 && t.replace(/\s+/g, '').includes(uid)) return true;
+  return LABEL_RE.test(text) || PHONE_RE.test(text) || LONG_NUMBER_RE.test(text);
+}
+
+/**
+ * Boxes to pre-mark on the review screen: faces get a padded blur, text
+ * lines that could identify the patient get a black box. The doctor still
+ * reviews every photo — detection can miss handwriting.
+ */
+export function suggestRedactions(
+  found: { faces: Found[]; lines: (Found & { text: string })[] },
+  patient: { name?: string | null; uniqueId?: string | null },
+) {
+  const faces = found.faces.map((f) => ({ ...pad(f, 0.2, 0.25), mode: 'blur' as const, auto: true }));
+  const textLines = found.lines.filter((l) => isIdentifyingLine(l.text, patient));
+  const text = textLines.map((l) => ({ ...pad(l, 0.04, 0.3), mode: 'black' as const, auto: true }));
+  return { boxes: [...faces, ...text], faces: faces.length, lines: text.length, looksLikeNote: found.lines.length >= 8 };
+}
 
 export type Corner = 'tl' | 'tr' | 'bl' | 'br';
 export interface PhotoLabel { text: string; corner: Corner; size: 's' | 'm' | 'l'; color: string; background: 'box' | 'none' }

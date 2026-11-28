@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckSquare, Clock, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Trash2, Undo2, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import {
-  addPhotos, CasePhoto, CaseSurgery, discardPhotos, loadCasePhotos, shareDeidentified, signedUrls, updatePhotos,
+  addPhotos, CasePhoto, CaseSurgery, clearDeviceUris, discardPhotos, loadCasePhotos, shareDeidentified, signedUrls, updatePhotos,
 } from '@/lib/casePhotos';
+import { ClinicalPhotos, GALLERY_FOLDER, isNativeApp, nativeFile, scheduleReviewReminder, SHARED_EVENT } from '@/lib/native';
 import { caseFolderName, caseNumbers, groupPhotos, stageLabel } from '@/lib/casePhotoModel';
 import { formatDate } from '@/lib/helpers';
 import PhotoReviewer from './PhotoReviewer';
@@ -50,6 +51,90 @@ export default function CasePhotos() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // ---------- Android app: gallery folder, share-in, deleting originals ----------
+  const native = isNativeApp();
+  const [notice, setNotice] = useState<string | null>(null);
+  const importing = useRef(false);
+  const justApproved = useRef(false);
+
+  const importNative = useCallback(async (items: { uri: string; name: string }[], keepUri: boolean) => {
+    if (!user || items.length === 0) return 0;
+    setUploading({ done: 0, total: items.length });
+    const files: File[] = [];
+    const uris: (string | null)[] = [];
+    for (const it of items) {
+      try { files.push(await nativeFile(it.uri, it.name)); uris.push(keepUri ? it.uri : null); } catch { /* unreadable: skip */ }
+    }
+    try {
+      await addPhotos(user.id, files, 'upload', (done) => setUploading({ done, total: files.length }), uris);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setUploading(null);
+    return files.length;
+  }, [user]);
+
+  const importFolder = useCallback(async (manual: boolean) => {
+    if (!native || importing.current) return;
+    importing.current = true;
+    try {
+      const { items } = await ClinicalPhotos.listFolder({ folder: GALLERY_FOLDER });
+      const { photos: current } = await loadCasePhotos();
+      const known = new Set(current.map((p) => p.device_uri).filter(Boolean));
+      const fresh = items.filter((it) => !known.has(it.uri));
+      if (fresh.length) {
+        const n = await importNative(fresh, true);
+        setNotice(`Imported ${n} photo${n === 1 ? '' : 's'} from “${GALLERY_FOLDER}”. Gallery photos may already be backed up to Google Photos — the in-app Camera avoids that.`);
+        setTab('inbox');
+        await load();
+      } else if (manual) {
+        setNotice(`No new photos in the “${GALLERY_FOLDER}” folder.`);
+      }
+    } catch (e) {
+      if (manual) setError((e as Error).message?.includes('not allowed') ? 'Allow photo access in Android settings to import the gallery folder.' : (e as Error).message);
+    } finally {
+      importing.current = false;
+    }
+  }, [native, importNative, load]);
+
+  const importShared = useCallback(async () => {
+    if (!native) return;
+    const { items } = await ClinicalPhotos.getSharedImages();
+    if (!items.length) return;
+    await ClinicalPhotos.clearShared().catch(() => {});
+    // Shared copies are temporary files, not gallery items: nothing to delete later.
+    const n = await importNative(items, false);
+    setNotice(`Added ${n} shared photo${n === 1 ? '' : 's'}. WhatsApp removes the capture time, so choose the case for them below.`);
+    setTab('inbox');
+    await load();
+  }, [native, importNative, load]);
+
+  useEffect(() => {
+    if (!native || !user) return;
+    importShared().then(() => importFolder(false));
+    const onShared = () => { importShared(); };
+    window.addEventListener(SHARED_EVENT, onShared);
+    return () => window.removeEventListener(SHARED_EVENT, onShared);
+  }, [native, user, importShared, importFolder]);
+
+  /** After approval: ask Android to delete the gallery originals (one confirmation per batch). */
+  const deleteOriginals = useCallback(async () => {
+    if (!native) return;
+    const { photos: current } = await loadCasePhotos();
+    const done = current.filter((p) => p.status === 'approved' && p.device_uri);
+    if (!done.length) return;
+    try {
+      const { deleted } = await ClinicalPhotos.deleteImages({ uris: done.map((p) => p.device_uri!) });
+      if (deleted) {
+        await clearDeviceUris(done.map((p) => p.id));
+        setNotice(`Deleted ${done.length} original${done.length === 1 ? '' : 's'} from the gallery — the de-identified copies are safely saved.`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    load();
+  }, [native, load]);
+
   const caseNos = useMemo(() => caseNumbers(surgeries), [surgeries]);
   const surgeryById = useMemo(() => new Map(surgeries.map((s) => [s.id, s])), [surgeries]);
   const caseName = (s: CaseSurgery) => caseFolderName(s, caseNos.get(s.id));
@@ -63,6 +148,10 @@ export default function CasePhotos() {
     return [...map.entries()].map(([id, list]) => ({ surgery: surgeryById.get(id)!, photos: list }));
   };
   const reviewCases = byCase('pending');
+  const leftoverOriginals = photos.filter((p) => p.status === 'approved' && p.device_uri).length;
+  useEffect(() => {
+    if (!loading) scheduleReviewReminder(reviewCases.length, inbox.length);
+  }, [loading, reviewCases.length, inbox.length]);
   const archiveCases = byCase('approved')
     .filter(({ surgery: s }) => {
       const date = (s.surgery_date || s.created_at).substring(0, 10);
@@ -158,6 +247,11 @@ export default function CasePhotos() {
         <div className="flex gap-2">
           <button onClick={() => cameraInput.current?.click()} disabled={!!uploading} className="btn-primary"><Camera className="w-4 h-4" /> Camera</button>
           <button onClick={() => uploadInput.current?.click()} disabled={!!uploading} className="btn-secondary"><ImagePlus className="w-4 h-4" /> Add from gallery / WhatsApp</button>
+          {native && (
+            <button onClick={() => importFolder(true)} disabled={!!uploading} className="btn-secondary" title={`Import photos you moved into the “${GALLERY_FOLDER}” folder`}>
+              <FolderOpen className="w-4 h-4" /> Import folder
+            </button>
+          )}
           <input ref={cameraInput} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => onFiles(e.target.files, 'camera')} />
           <input ref={uploadInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => onFiles(e.target.files, 'upload')} />
         </div>
@@ -166,6 +260,13 @@ export default function CasePhotos() {
       {uploading && (
         <div className="card p-3 flex items-center gap-3 text-sm text-slate-600">
           <Loader2 className="w-4 h-4 animate-spin text-sky-600" /> Saving photos privately… {uploading.done}/{uploading.total}
+        </div>
+      )}
+      {notice && <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800 flex items-start gap-2"><span className="flex-1">{notice}</span><button onClick={() => setNotice(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button></div>}
+      {native && leftoverOriginals > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex flex-wrap items-center gap-2">
+          <span className="flex-1">{leftoverOriginals} approved photo{leftoverOriginals === 1 ? ' is' : 's are'} still in your phone gallery.</span>
+          <button onClick={deleteOriginals} className="btn-secondary py-1.5"><Trash2 className="w-4 h-4" /> Delete gallery originals</button>
         </div>
       )}
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-start gap-2"><span className="flex-1">{error}</span><button onClick={() => setError(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button></div>}
@@ -309,8 +410,8 @@ export default function CasePhotos() {
           caseName={caseName(reviewCase.surgery)}
           photos={[...reviewCase.photos].sort((a, b) => (a.taken_at || a.created_at).localeCompare(b.taken_at || b.created_at))}
           urls={urls}
-          onClose={() => setReviewing(null)}
-          onApproved={load}
+          onClose={() => { setReviewing(null); if (justApproved.current) { justApproved.current = false; deleteOriginals(); } }}
+          onApproved={() => { justApproved.current = true; load(); }}
         />
       )}
       {labelling && <LabelEditor photos={labelling} urls={urls} onClose={() => setLabelling(null)} onSaved={() => { setSelected(new Set()); load(); }} />}

@@ -1,0 +1,65 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
+
+// Bridge to the Android app's native features (see android/.../ClinicalPhotosPlugin.java).
+// In a normal browser isNativeApp() is false and none of this is used.
+
+export interface DetectedBox { x: number; y: number; w: number; h: number }
+export interface DetectedLine extends DetectedBox { text: string }
+
+interface ClinicalPhotosPlugin {
+  listFolder(o: { folder?: string }): Promise<{ items: { uri: string; name: string; size: number }[] }>;
+  readImage(o: { uri: string }): Promise<{ data: string; mimeType: string }>;
+  deleteImages(o: { uris: string[] }): Promise<{ deleted: boolean }>;
+  getSharedImages(): Promise<{ items: { uri: string; name: string }[] }>;
+  clearShared(): Promise<void>;
+  analyzeImage(o: { data: string }): Promise<{ faces: DetectedBox[]; lines: DetectedLine[] }>;
+  addListener(event: 'sharedImages', fn: (d: { count: number }) => void): Promise<PluginListenerHandle>;
+}
+
+export const ClinicalPhotos = registerPlugin<ClinicalPhotosPlugin>('ClinicalPhotos');
+
+export const isNativeApp = () => Capacitor.isNativePlatform();
+
+export const GALLERY_FOLDER = 'Intraoperative Images';
+/** Fired on window when photos were shared into the app (WhatsApp → Share). */
+export const SHARED_EVENT = 'case-photos-shared';
+
+/** Read a gallery/shared image as a File (original bytes, so EXIF time is kept). */
+export async function nativeFile(uri: string, name: string): Promise<File> {
+  const { data, mimeType } = await ClinicalPhotos.readImage({ uri });
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: mimeType || 'image/jpeg' });
+}
+
+const REMINDER_ID = 7001;
+
+/**
+ * One local notification at 7 pm while photo cases wait for review
+ * ("2 cases waiting for review"). Re-scheduled whenever the count changes;
+ * cancelled when nothing is pending.
+ */
+export async function scheduleReviewReminder(reviewCases: number, inbox: number) {
+  if (!isNativeApp()) return;
+  try {
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    await LocalNotifications.cancel({ notifications: [{ id: REMINDER_ID }] });
+    if (reviewCases === 0 && inbox === 0) return;
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted' && (await LocalNotifications.requestPermissions()).display !== 'granted') return;
+    const at = new Date();
+    at.setHours(19, 0, 0, 0);
+    if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1);
+    const parts = [
+      reviewCases > 0 && `${reviewCases} case${reviewCases === 1 ? '' : 's'} waiting for review`,
+      inbox > 0 && `${inbox} photo${inbox === 1 ? '' : 's'} to sort`,
+    ].filter(Boolean);
+    await LocalNotifications.schedule({
+      notifications: [{ id: REMINDER_ID, title: 'Case Photos', body: `${parts.join(' · ')}.`, schedule: { at, allowWhileIdle: true } }],
+    });
+  } catch {
+    /* notifications unavailable — the Dashboard alert still shows */
+  }
+}

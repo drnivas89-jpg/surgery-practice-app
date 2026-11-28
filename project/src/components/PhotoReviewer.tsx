@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Eraser, Loader2, RotateCw, Square, Trash2, X, AlertTriangle } from 'lucide-react';
 import { approvePhoto, CasePhoto, CaseSurgery, updatePhotos } from '@/lib/casePhotos';
-import { boxFromDrag, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage } from '@/lib/casePhotoModel';
+import { boxFromDrag, nextRotation, PhotoEdits, RedactBox, rotateBoxCW, STAGES, Stage, suggestRedactions } from '@/lib/casePhotoModel';
+import { ClinicalPhotos, isNativeApp } from '@/lib/native';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 
 interface Props {
@@ -72,6 +73,31 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo.id, photo.edits?.rotation]);
+
+  // Android app: on-device face/text detection pre-marks likely identifiers
+  // once per photo. Runs on the rotated preview so boxes line up exactly.
+  const [detecting, setDetecting] = useState(false);
+  useEffect(() => {
+    if (!preview || !isNativeApp() || photo.edits?.autoDone) return;
+    let cancelled = false;
+    const id = photo.id;
+    setDetecting(true);
+    ClinicalPhotos.analyzeImage({ data: preview.src.split(',')[1] })
+      .then((found) => {
+        if (cancelled) return;
+        const s = suggestRedactions(found, { name: surgery.patient?.patient_name, uniqueId: surgery.patient?.unique_id });
+        setPhotos((list) => list.map((p) => {
+          if (p.id !== id) return p;
+          const next: PhotoEdits = { ...(p.edits || {}), boxes: [...(p.edits?.boxes || []), ...s.boxes], autoDone: true, autoFound: { faces: s.faces, lines: s.lines } };
+          updatePhotos([id], { edits: next, ...(s.looksLikeNote && !p.stage ? { stage: 'op_note' as const } : {}) });
+          return { ...p, edits: next, stage: s.looksLikeNote && !p.stage ? 'op_note' : p.stage };
+        }));
+      })
+      .catch(() => { /* detection unavailable: manual boxes still work */ })
+      .finally(() => !cancelled && setDetecting(false));
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, photo.id]);
 
   const point = (e: React.PointerEvent) => {
     const r = frame.current!.getBoundingClientRect();
@@ -145,6 +171,12 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
       </header>
 
       {error && <p className="bg-rose-600/20 text-rose-200 text-sm px-4 py-2">{error}</p>}
+      {(detecting || edits.autoFound) && (
+        <p className="bg-sky-500/15 text-sky-200 text-xs px-4 py-2 flex items-center gap-2">
+          {detecting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Looking for faces, names and ID numbers…</>
+            : `Auto-marked ${edits.autoFound!.faces} face${edits.autoFound!.faces === 1 ? '' : 's'} and ${edits.autoFound!.lines} text line${edits.autoFound!.lines === 1 ? '' : 's'} (dashed). Check carefully — detection can miss handwriting. Tap a box to remove it.`}
+        </p>
+      )}
       {isNote && (
         <p className="bg-amber-500/15 text-amber-200 text-xs px-4 py-2 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 flex-shrink-0" /> Operative note: make sure the patient name, UHID/MRN and phone number are fully covered. Check handwriting carefully; rotate the phone to landscape for a larger view.
@@ -169,7 +201,7 @@ export default function PhotoReviewer({ surgery, caseName, photos: initial, urls
                 key={i}
                 data-box="1"
                 onClick={() => setSelectedBox(i === selectedBox ? null : i)}
-                className={`absolute ${b.mode === 'black' ? 'bg-black' : 'backdrop-blur-xl bg-white/10'} ${i === selectedBox ? 'outline outline-2 outline-amber-400' : 'outline outline-1 outline-sky-400/80'}`}
+                className={`absolute ${b.mode === 'black' ? 'bg-black' : 'backdrop-blur-xl bg-white/10'} ${i === selectedBox ? 'outline outline-2 outline-amber-400' : b.auto ? 'outline outline-2 outline-dashed outline-sky-300' : 'outline outline-1 outline-sky-400/80'}`}
                 style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}
               />
             ))}

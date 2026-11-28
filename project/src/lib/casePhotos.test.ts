@@ -100,3 +100,29 @@ describe('photo review alert', () => {
     expect(run({ inbox: 3, reviewCases: 2 })[0].title).toBe('2 photo cases waiting for review');
   });
 });
+
+describe('automatic redaction suggestions', () => {
+  const patient = { name: 'Suresh Babu', uniqueId: 'NMCH-0423' };
+  it('flags lines that could identify the patient', async () => {
+    const { isIdentifyingLine } = await import('./casePhotoModel');
+    for (const t of ['Name: S. Babu', 'SURESH B, 54/M', 'UHID 004277', 'IP No. 23/4411', 'Ph 98765 43210', 'Ref NMCH-0423', 'Mob: +91 9876543210'])
+      expect(isIdentifyingLine(t, patient), t).toBe(true);
+  });
+  it('leaves clinical text alone', async () => {
+    const { isIdentifyingLine } = await import('./casePhotoModel');
+    for (const t of ['Procedure: open mesh hernioplasty', 'Findings: indirect sac 4 cm', 'Mesh 15 x 7.5 cm', 'BP 130/80', 'POD 7'])
+      expect(isIdentifyingLine(t, patient), t).toBe(false);
+  });
+  it('turns detections into padded boxes', async () => {
+    const { suggestRedactions } = await import('./casePhotoModel');
+    const s = suggestRedactions({
+      faces: [{ x: 0.5, y: 0.1, w: 0.2, h: 0.2 }],
+      lines: [{ x: 0.1, y: 0.1, w: 0.3, h: 0.05, text: 'Name: Suresh Babu' }, { x: 0.1, y: 0.3, w: 0.3, h: 0.05, text: 'Hernioplasty' }],
+    }, patient);
+    expect([s.faces, s.lines, s.boxes.length]).toEqual([1, 1, 2]);
+    expect(s.boxes[0]).toMatchObject({ mode: 'blur', auto: true });
+    expect(s.boxes[0].x).toBeCloseTo(0.46);
+    expect(s.boxes[1]).toMatchObject({ mode: 'black' });
+    expect(s.looksLikeNote).toBe(false);
+  });
+});
