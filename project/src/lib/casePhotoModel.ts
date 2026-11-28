@@ -102,6 +102,40 @@ export type Corner = 'tl' | 'tr' | 'bl' | 'br';
 export interface PhotoLabel { text: string; corner: Corner; size: 's' | 'm' | 'l'; color: string; background: 'box' | 'none' }
 export const DEFAULT_LABEL: PhotoLabel = { text: '', corner: 'tl', size: 'm', color: '#ffffff', background: 'box' };
 
+// ---------- Presentation copy (editing studio) ----------
+
+/** Teaching annotation, coordinates as fractions (0..1) of the cropped picture. */
+export interface Shape {
+  kind: 'arrow' | 'circle' | 'text';
+  x1: number; y1: number; x2: number; y2: number;
+  color: string;
+  text?: string;
+}
+export interface CropRect { x: number; y: number; w: number; h: number }
+
+/** Everything that makes a presentation copy; stored in case_photos.label. */
+export interface PresentationSpec {
+  label?: PhotoLabel | null;
+  crop?: CropRect | null;
+  /** Percent, 100 = unchanged. */
+  brightness?: number;
+  contrast?: number;
+  shapes?: Shape[];
+}
+
+/** Read what's stored: older rows hold just a PhotoLabel. */
+export function toSpec(stored: unknown): PresentationSpec {
+  if (!stored || typeof stored !== 'object') return {};
+  const o = stored as Record<string, unknown>;
+  if ('text' in o && 'corner' in o) return { label: o as unknown as PhotoLabel };
+  return o as PresentationSpec;
+}
+
+export function isEmptySpec(s: PresentationSpec): boolean {
+  const cropped = !!s.crop && (s.crop.w < 0.999 || s.crop.h < 0.999);
+  return !s.label?.text?.trim() && !cropped && (s.brightness ?? 100) === 100 && (s.contrast ?? 100) === 100 && !(s.shapes?.length);
+}
+
 export interface GroupablePhoto { id: string; taken_at: string | null; group_hint: string; created_at: string }
 export interface PhotoGroup<T extends GroupablePhoto> { key: string; photos: T[]; start: Date | null; end: Date | null; manual: boolean }
 

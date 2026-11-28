@@ -1,4 +1,4 @@
-import type { PhotoEdits, PhotoLabel } from './casePhotoModel';
+import type { PhotoEdits, PhotoLabel, PresentationSpec, Shape } from './casePhotoModel';
 import { rotatedSize } from './casePhotoModel';
 
 const MAX_SIDE = 2560;
@@ -101,11 +101,65 @@ export async function renderClean(url: string, edits: PhotoEdits): Promise<Blob>
   return toJpeg(canvas);
 }
 
-/** Presentation copy: the clean image plus a text label. */
-export async function renderLabelled(cleanUrl: string, label: PhotoLabel): Promise<Blob> {
+/** Arrows, circles and text notes for teaching slides. */
+export function drawShapes(canvas: HTMLCanvasElement, shapes: Shape[] = []) {
+  const ctx = canvas.getContext('2d')!;
+  const base = Math.min(canvas.width, canvas.height);
+  const lw = Math.max(3, Math.round(base * 0.008));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of shapes) {
+    const x1 = s.x1 * canvas.width, y1 = s.y1 * canvas.height, x2 = s.x2 * canvas.width, y2 = s.y2 * canvas.height;
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = lw;
+    // A thin dark outline keeps marks visible on bright tissue.
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = lw;
+    if (s.kind === 'arrow') {
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const head = Math.max(lw * 4, base * 0.035);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - head * Math.cos(angle - 0.45), y2 - head * Math.sin(angle - 0.45));
+      ctx.lineTo(x2 - head * Math.cos(angle + 0.45), y2 - head * Math.sin(angle + 0.45));
+      ctx.closePath(); ctx.fill();
+    } else if (s.kind === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(2, Math.abs(x2 - x1) / 2), Math.max(2, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (s.text?.trim()) {
+      const size = Math.round(base * 0.045);
+      ctx.font = `600 ${size}px Inter, system-ui, sans-serif`;
+      ctx.textBaseline = 'top';
+      ctx.fillText(s.text.trim(), x1, y1);
+    }
+    ctx.shadowBlur = 0;
+  }
+}
+
+/** Presentation copy: crop -> brightness/contrast -> annotations -> label, from the clean image. */
+export function composePresentation(bmp: ImageBitmap, spec: PresentationSpec, maxSide = MAX_SIDE): HTMLCanvasElement {
+  const c = spec.crop && spec.crop.w > 0.01 && spec.crop.h > 0.01 ? spec.crop : { x: 0, y: 0, w: 1, h: 1 };
+  const sx = c.x * bmp.width, sy = c.y * bmp.height, sw = c.w * bmp.width, sh = c.h * bmp.height;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const ctx = canvas.getContext('2d')!;
+  const b = spec.brightness ?? 100, k = spec.contrast ?? 100;
+  if (b !== 100 || k !== 100) ctx.filter = `brightness(${b}%) contrast(${k}%)`;
+  ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  ctx.filter = 'none';
+  drawShapes(canvas, spec.shapes);
+  if (spec.label) drawLabel(canvas, spec.label);
+  return canvas;
+}
+
+export async function renderPresentation(cleanUrl: string, spec: PresentationSpec): Promise<Blob> {
   const bmp = await loadBitmap(cleanUrl);
-  const canvas = drawRotated(bmp, 0);
+  const canvas = composePresentation(bmp, spec);
   bmp.close();
-  drawLabel(canvas, label);
   return toJpeg(canvas);
 }

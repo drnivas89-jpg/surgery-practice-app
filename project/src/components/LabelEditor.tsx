@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { CasePhoto, savePresentationCopy } from '@/lib/casePhotos';
-import { Corner, DEFAULT_LABEL, PhotoLabel, stageLabel } from '@/lib/casePhotoModel';
-import { drawLabel, drawRotated, loadBitmap } from '@/lib/photoRender';
+import { Corner, DEFAULT_LABEL, PhotoLabel, stageLabel, toSpec } from '@/lib/casePhotoModel';
+import { composePresentation, loadBitmap } from '@/lib/photoRender';
 
 interface Props {
   photos: CasePhoto[];
@@ -18,8 +18,9 @@ const CORNERS: { v: Corner; label: string }[] = [{ v: 'tl', label: '↖' }, { v:
 // the clean archive image is never changed.
 export default function LabelEditor({ photos, urls, onClose, onSaved }: Props) {
   const first = photos[0];
-  const [label, setLabel] = useState<PhotoLabel>(first.label || { ...DEFAULT_LABEL, text: stageLabel(first.stage, first.stage_detail) });
-  const [fromStage, setFromStage] = useState(!first.label && photos.length > 1);
+  const firstLabel = toSpec(first.label).label;
+  const [label, setLabel] = useState<PhotoLabel>(firstLabel || { ...DEFAULT_LABEL, text: stageLabel(first.stage, first.stage_detail) });
+  const [fromStage, setFromStage] = useState(!firstLabel && photos.length > 1);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,9 +32,8 @@ export default function LabelEditor({ photos, urls, onClose, onSaved }: Props) {
     const url = first.clean_path ? urls[first.clean_path] : null;
     if (!url) return;
     loadBitmap(url).then((bmp) => {
-      const c = drawRotated(bmp, 0, 900);
+      const c = composePresentation(bmp, { ...toSpec(first.label), label: { ...label, text: textFor(first) } }, 900);
       bmp.close();
-      drawLabel(c, { ...label, text: textFor(first) });
       if (!cancelled) setPreview(c.toDataURL('image/jpeg', 0.85));
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -46,7 +46,9 @@ export default function LabelEditor({ photos, urls, onClose, onSaved }: Props) {
       setBusy(`${remove ? 'Removing' : 'Saving'} ${i + 1} of ${photos.length}…`);
       const p = photos[i];
       const text = textFor(p);
-      const err = await savePresentationCopy(p, urls[p.clean_path!], remove || !text.trim() ? null : { ...label, text });
+      // Only the label changes; each photo keeps its own crop, adjustments and annotations.
+      const spec = { ...toSpec(p.label), label: remove || !text.trim() ? null : { ...label, text } };
+      const err = await savePresentationCopy(p, urls[p.clean_path!], spec);
       if (err) { setBusy(null); setError(err); return; }
     }
     setBusy(null);

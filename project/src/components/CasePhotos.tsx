@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckSquare, Clock, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
+import { Camera, CheckSquare, Clock, FolderOpen, ImagePlus, Inbox, Loader2, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 import { useAuth } from '@/lib/auth';
@@ -11,6 +11,7 @@ import { caseFolderName, caseNumbers, groupPhotos, stageLabel, suggestCases } fr
 import { formatDate } from '@/lib/helpers';
 import PhotoReviewer from './PhotoReviewer';
 import LabelEditor from './LabelEditor';
+import PhotoStudio from './PhotoStudio';
 import ImageGallery, { GalleryImage } from './ImageGallery';
 
 type Tab = 'inbox' | 'review' | 'archive';
@@ -52,6 +53,7 @@ export default function CasePhotos() {
   const [picker, setPicker] = useState<{ ids: string[]; dateHint: string | null } | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [labelling, setLabelling] = useState<CasePhoto[] | null>(null);
+  const [editing, setEditing] = useState<CasePhoto | null>(null);
   const [gallery, setGallery] = useState<{ images: GalleryImage[]; start: number } | null>(null);
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
@@ -457,6 +459,9 @@ export default function CasePhotos() {
               </>
             ) : (
               <>
+                {selectedApproved.length === 1 && (
+                  <button onClick={() => setEditing(selectedApproved[0])} className="btn-secondary py-1.5"><Pencil className="w-4 h-4" /> Edit</button>
+                )}
                 <button onClick={() => setLabelling(selectedApproved)} disabled={!selectedApproved.length} className="btn-secondary py-1.5"><Tag className="w-4 h-4" /> Label</button>
                 <button onClick={shareSelected} disabled={!selectedApproved.length} className="btn-primary py-1.5"><Share2 className="w-4 h-4" /> Share de-identified</button>
               </>
@@ -489,6 +494,9 @@ export default function CasePhotos() {
         />
       )}
       {labelling && <LabelEditor photos={labelling} urls={urls} onClose={() => setLabelling(null)} onSaved={() => { setSelected(new Set()); load(); }} />}
+      {editing && editing.clean_path && urls[editing.clean_path] && (
+        <PhotoStudio photo={editing} cleanUrl={urls[editing.clean_path]} onClose={() => setEditing(null)} onSaved={() => { setSelected(new Set()); load(); }} />
+      )}
       {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} onClose={() => setGallery(null)} />}
     </div>
   );

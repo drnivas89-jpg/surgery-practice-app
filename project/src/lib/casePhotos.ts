@@ -1,7 +1,8 @@
 import { supabase } from './supabase';
 import { readCaptureTime } from './exif';
-import type { PhotoEdits, PhotoLabel, Stage } from './casePhotoModel';
-import { renderClean, renderLabelled } from './photoRender';
+import { isEmptySpec } from './casePhotoModel';
+import type { PhotoEdits, PresentationSpec, Stage } from './casePhotoModel';
+import { renderClean, renderPresentation } from './photoRender';
 import { enqueue, listQueued, notifyQueue, QueuedPhoto, removeQueued } from './photoQueue';
 
 export const BUCKET = 'surgery-images';
@@ -20,7 +21,8 @@ export interface CasePhoto {
   original_path: string | null;
   clean_path: string | null;
   presentation_path: string | null;
-  label: PhotoLabel | null;
+  /** Presentation spec (older rows: a bare label) — read it with toSpec(). */
+  label: unknown;
   reviewed_at: string | null;
   device_uri: string | null;
   created_at: string;
@@ -171,18 +173,22 @@ export async function approvePhoto(photo: CasePhoto, originalUrl: string, surger
   return cleanPath;
 }
 
-/** Save (or remove, when label is null) the labelled presentation copy. */
-export async function savePresentationCopy(photo: CasePhoto, cleanUrl: string, label: PhotoLabel | null) {
+/**
+ * Save the presentation copy (crop, adjustments, annotations, label) built
+ * from the clean image; an empty spec removes it. The clean archive image is
+ * never modified.
+ */
+export async function savePresentationCopy(photo: CasePhoto, cleanUrl: string, spec: PresentationSpec | null) {
   const path = `${photo.user_id}/case-photos/${photo.surgery_id}/${photo.id}-presentation.jpg`;
-  if (!label || !label.text.trim()) {
+  if (!spec || isEmptySpec(spec)) {
     if (photo.presentation_path) await supabase.storage.from(BUCKET).remove([photo.presentation_path]);
     const { error } = await supabase.from('case_photos').update({ label: null, presentation_path: null }).eq('id', photo.id);
     return error?.message || null;
   }
-  const blob = await renderLabelled(cleanUrl, label);
+  const blob = await renderPresentation(cleanUrl, spec);
   const up = await supabase.storage.from(BUCKET).upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
   if (up.error) return up.error.message;
-  const { error } = await supabase.from('case_photos').update({ label, presentation_path: path }).eq('id', photo.id);
+  const { error } = await supabase.from('case_photos').update({ label: spec, presentation_path: path }).eq('id', photo.id);
   return error?.message || null;
 }
 

@@ -150,3 +150,21 @@ describe('suggesting the case from the operative note', () => {
     expect(suggestCases('Meenakshi ward', ot)).toEqual([]);
   });
 });
+
+describe('presentation copy settings', () => {
+  it('reads older label-only rows and new full settings', async () => {
+    const { toSpec } = await import('./casePhotoModel');
+    const legacy = { text: 'Pre-op', corner: 'tl', size: 'm', color: '#fff', background: 'box' };
+    expect(toSpec(legacy)).toEqual({ label: legacy });
+    expect(toSpec({ brightness: 120, shapes: [] })).toEqual({ brightness: 120, shapes: [] });
+    expect(toSpec(null)).toEqual({});
+  });
+  it('treats an unchanged copy as empty, so nothing extra is stored', async () => {
+    const { isEmptySpec } = await import('./casePhotoModel');
+    expect(isEmptySpec({})).toBe(true);
+    expect(isEmptySpec({ brightness: 100, contrast: 100, shapes: [], crop: { x: 0, y: 0, w: 1, h: 1 }, label: { text: ' ', corner: 'tl', size: 'm', color: '#fff', background: 'box' } })).toBe(true);
+    expect(isEmptySpec({ brightness: 110 })).toBe(false);
+    expect(isEmptySpec({ crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } })).toBe(false);
+    expect(isEmptySpec({ shapes: [{ kind: 'arrow', x1: 0, y1: 0, x2: 1, y2: 1, color: '#fff' }] })).toBe(false);
+  });
+});
