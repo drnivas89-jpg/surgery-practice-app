@@ -5,6 +5,7 @@ import Auth from '@/components/Auth';
 import Layout, { View } from '@/components/Layout';
 import ResetPassword from '@/components/ResetPassword';
 import NativeAppLock from '@/components/NativeAppLock';
+import EnvBanner from '@/components/EnvBanner';
 import { ASSISTANT_EVENT, AssistantSession, getAssistantSession } from '@/lib/assistantMode';
 
 // Each page is its own download, fetched the first time it's opened, so
@@ -104,6 +105,7 @@ function AppContent() {
 function App() {
   return (
     <AuthProvider>
+      <EnvBanner />
       <AppContent />
     </AuthProvider>
   );

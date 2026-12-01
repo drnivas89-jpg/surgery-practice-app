@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Patient data must not end up in cloud backups of the phone. -->
+    <!-- Lets the app check WhatsApp is installed before sharing a PDF to it. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"

@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.fragment.app.FragmentActivity;
 
 import com.getcapacitor.JSArray;
@@ -503,6 +504,51 @@ public class ClinicalPhotosPlugin extends Plugin {
                 call.reject("Unlock unavailable: " + e.getMessage());
             }
         });
+    }
+
+    /**
+     * Shares a file the web app made (PDF bill, prescription, operative
+     * note…) through Android's share sheet. whatsapp=true opens WhatsApp
+     * directly (straight to the chat when phone is given), falling back to
+     * the normal share sheet when WhatsApp isn't installed.
+     */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String data = call.getString("data");
+        String name = call.getString("name", "document.pdf").replaceAll("[\\\\/:*?\"<>|]", "_");
+        String mime = call.getString("mimeType", "application/pdf");
+        String text = call.getString("text", "");
+        String phone = call.getString("phone", "");
+        boolean whatsapp = Boolean.TRUE.equals(call.getBoolean("whatsapp", false));
+        if (data == null) { call.reject("No file"); return; }
+        try {
+            File dir = new File(getContext().getCacheDir(), "shared");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("cache unavailable");
+            File out = new File(dir, name);
+            try (OutputStream os = new FileOutputStream(out)) { os.write(Base64.decode(data, Base64.DEFAULT)); }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", out);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            if (!text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (whatsapp) {
+                Intent wa = new Intent(send);
+                wa.setPackage("com.whatsapp");
+                String digits = phone.replaceAll("[^0-9]", "");
+                if (digits.length() == 10) digits = "91" + digits;
+                if (!digits.isEmpty()) wa.putExtra("jid", digits + "@s.whatsapp.net");
+                if (wa.resolveActivity(getContext().getPackageManager()) != null) {
+                    getActivity().startActivity(wa);
+                    call.resolve();
+                    return;
+                }
+            }
+            getActivity().startActivity(Intent.createChooser(send, "Share"));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not share: " + e.getMessage());
+        }
     }
 
     // ---------- helpers ----------

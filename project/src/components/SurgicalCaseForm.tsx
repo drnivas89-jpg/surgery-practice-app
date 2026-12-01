@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import TopicTagInput from './TopicTagInput';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { Hospital, Patient, ProcedureCategory, Surgery, FollowUp } from '@/lib/types';
@@ -64,6 +65,15 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
   const [loading, setLoading] = useState(!!editPatient);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Exam topics + outcome (20261202 migration).
+  const [hasOutcomeCols, setHasOutcomeCols] = useState(false);
+  const [topics, setTopics] = useState<string[]>([]);
+  const [woundInfection, setWoundInfection] = useState<'' | 'yes' | 'no'>('');
+  const [readmission, setReadmission] = useState<'' | 'yes' | 'no'>('');
+  const [stayDays, setStayDays] = useState('');
+  useEffect(() => {
+    supabase.from('surgeries').select('topic_tags').limit(1).then(({ error: e }) => setHasOutcomeCols(!e));
+  }, []);
 
   useEffect(() => {
     if (!editPatient) return;
@@ -78,6 +88,10 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
         setProcedureName(s.procedure_name || '');
         setRole(s.role === 'assisted_by_me' ? 'assisted_by_me' : 'done_by_me');
         setOperativeNotes(s.procedure_notes || '');
+        setTopics(s.topic_tags || []);
+        setWoundInfection(s.wound_infection == null ? '' : s.wound_infection ? 'yes' : 'no');
+        setReadmission(s.readmission_30d == null ? '' : s.readmission_30d ? 'yes' : 'no');
+        setStayDays(s.length_of_stay == null ? '' : String(s.length_of_stay));
         if (s.surgery_date) setSurgeryDate(s.surgery_date.substring(0, 10));
         setExistingImages(s.image_paths || []);
       }
@@ -181,6 +195,12 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
         procedure_notes: operativeNotes,
         role,
         image_paths: imagePaths,
+        ...(hasOutcomeCols ? {
+          topic_tags: topics,
+          wound_infection: woundInfection === '' ? null : woundInfection === 'yes',
+          readmission_30d: readmission === '' ? null : readmission === 'yes',
+          length_of_stay: stayDays.trim() === '' ? null : Math.max(0, Math.min(365, parseInt(stayDays) || 0)),
+        } : {}),
       };
       let surgeryId = existingSurgery?.id ?? createdSurgeryId;
       if (surgeryId) {
@@ -363,6 +383,28 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
           />
           <p className="text-xs text-slate-400">Tip: notes auto-fill from your last case with the same procedure name — edit freely.</p>
         </Section>
+
+        {hasOutcomeCols && (
+          <Section icon={FileText} title="Exam topics & outcome">
+            <TopicTagInput value={topics} onChange={setTopics} hintText={[procedureName, diagnosis]} />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+              {([['Wound infection', woundInfection, setWoundInfection], ['Readmitted within 30 days', readmission, setReadmission]] as const).map(([label, val, set]) => (
+                <div key={label}>
+                  <span className="block text-sm font-medium text-slate-600 mb-1.5">{label}</span>
+                  <div className="flex gap-1.5">
+                    {([['', 'Not recorded'], ['no', 'No'], ['yes', 'Yes']] as const).map(([v, l]) => (
+                      <button key={v} type="button" onClick={() => set(v)} className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${val === v ? (v === 'yes' ? 'bg-rose-600 text-white' : v === 'no' ? 'bg-emerald-600 text-white' : 'bg-slate-600 text-white') : 'bg-slate-100 text-slate-500'}`}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div>
+                <label htmlFor="sc-los" className="block text-sm font-medium text-slate-600 mb-1.5">Length of stay (days)</label>
+                <input id="sc-los" type="number" min={0} max={365} value={stayDays} onChange={(e) => setStayDays(e.target.value)} className="form-input" placeholder="e.g. 3" />
+              </div>
+            </div>
+          </Section>
+        )}
 
         <Section icon={FlaskConical} title="HPE Report" optional>
           <div className="grid grid-cols-3 gap-2">

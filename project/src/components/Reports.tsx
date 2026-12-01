@@ -9,6 +9,7 @@ import { buildHospitalSummaries, HospitalSummary, SURGERY_CATEGORIES, LEAVE_BREA
 import { matchPreset, Preset, presetLabel, presetRange } from '@/lib/periods';
 import HospitalDailyTable from './HospitalDailyTable';
 import EditDayModal from './EditDayModal';
+import OutcomeAudit from './OutcomeAudit';
 import { useAuth } from '@/lib/auth';
 import {
   Building2, Calendar, IndianRupee, Activity, Users, FileSpreadsheet,
@@ -498,6 +499,8 @@ export default function Reports() {
           onDeleteDate={(date) => handleDeleteDay(selectedHospitalSummary.hospital.id, date)}
         />
       )}
+
+      {level === 'global' && <OutcomeAudit hospitals={hospitals} />}
 
       {editDayModal && (
         <EditDayModal

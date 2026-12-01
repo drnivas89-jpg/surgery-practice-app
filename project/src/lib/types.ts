@@ -103,6 +103,13 @@ export interface Surgery {
   // Optional: absent until the 20261118 migration has been applied.
   clavien_dindo?: string | null;
   complications?: string | null;
+  // Optional: absent until the 20261202 migration has been applied.
+  wound_infection?: boolean | null;
+  readmission_30d?: boolean | null;
+  length_of_stay?: number | null;
+  topic_tags?: string[];
+  operative_findings?: string;
+  op_note_path?: string | null;
   created_at: string;
 }
 

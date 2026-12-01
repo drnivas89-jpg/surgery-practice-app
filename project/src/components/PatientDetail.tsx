@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import { moveToBin, binParts } from '@/lib/recycleBin';
 import { addPhotos, signedUrls } from '@/lib/casePhotos';
 import { stageLabel } from '@/lib/casePhotoModel';
+import TopicTagInput from './TopicTagInput';
+import PatientDocModal, { PatientDocKind } from './PatientDocModal';
 import { useAuth } from '@/lib/auth';
 import { Patient, Surgery, FollowUp, FollowUpVisit, Payment, SurgeryType, Investigation, Vitals, ProcedureCategory } from '@/lib/types';
 import { formatDate, formatCurrency, uploadImage, getImageUrl, ensurePresentAttendance, todayLocalDateStr, isSurgicalCase } from '@/lib/helpers';
@@ -14,7 +16,7 @@ import NoteTemplates from './NoteTemplates';
 import { CLAVIEN_DINDO, clavienLabel, isMajorComplication } from '@/lib/complications';
 import {
   ArrowLeft, Pencil, Activity, UserRound, FlaskConical, IndianRupee, Plus, X,
-  Trash2, Settings, TestTube, HeartPulse, ClipboardCheck, MessageSquare, Paperclip, Wrench, Presentation,
+  Trash2, Settings, TestTube, HeartPulse, ClipboardCheck, MessageSquare, Paperclip, Wrench, Presentation, Printer, FileText,
 } from 'lucide-react';
 
 const PRESENTER_KEY = 'slidesPresenter';
@@ -81,6 +83,14 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   // Whether the loaded row already has the clavien_dindo column (migration
   // applied); lets us avoid sending an unknown column to an older database.
   const [hasClavienCol, setHasClavienCol] = useState(false);
+  // Outcome audit, exam topics and operative findings (20261202 migration).
+  const [hasOutcomeCols, setHasOutcomeCols] = useState(false);
+  const [woundInfection, setWoundInfection] = useState<'' | 'yes' | 'no'>('');
+  const [readmission, setReadmission] = useState<'' | 'yes' | 'no'>('');
+  const [stayDays, setStayDays] = useState('');
+  const [topics, setTopics] = useState<string[]>([]);
+  const [opFindings, setOpFindings] = useState('');
+  const [doc, setDoc] = useState<PatientDocKind | null>(null);
   const [surgeryDate, setSurgeryDate] = useState('');
   const [surgeryImages, setSurgeryImages] = useState<File[]>([]);
   const [existingSurgeryImages, setExistingSurgeryImages] = useState<string[]>([]);
@@ -150,6 +160,8 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
     setSurgeries(s || []);
     if (s && s.length > 0) setHasClavienCol('clavien_dindo' in s[0]);
     else supabase.from('surgeries').select('clavien_dindo').limit(1).then(({ error }) => setHasClavienCol(!error));
+    if (s && s.length > 0) setHasOutcomeCols('topic_tags' in s[0]);
+    else supabase.from('surgeries').select('topic_tags').limit(1).then(({ error }) => setHasOutcomeCols(!error));
     setFollowUps(f || []);
     setFollowUpVisits(fv || []);
     setPayments(pay || []);
@@ -206,6 +218,7 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
     setEditingSurgeryId(null);
     setProcName(''); setSurgeryType(''); setProcedureCategory(''); setImplants('');
     setSurgeryRole('done_by_me'); setAnaesthesia(''); setProcNotes(''); setOutcome(''); setClavien('');
+    setWoundInfection(''); setReadmission(''); setStayDays(''); setTopics([]); setOpFindings('');
     setSurgeryDate(''); setSurgeryImages([]); setExistingSurgeryImages([]);
     setConsentImages([]); setExistingConsentImages([]);
   };
@@ -238,6 +251,11 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
     setProcNotes(s.procedure_notes || '');
     setOutcome(s.outcome || '');
     setClavien(s.clavien_dindo || '');
+    setWoundInfection(s.wound_infection == null ? '' : s.wound_infection ? 'yes' : 'no');
+    setReadmission(s.readmission_30d == null ? '' : s.readmission_30d ? 'yes' : 'no');
+    setStayDays(s.length_of_stay == null ? '' : String(s.length_of_stay));
+    setTopics(s.topic_tags || []);
+    setOpFindings(s.operative_findings || '');
     setSurgeryDate(s.surgery_date ? s.surgery_date.substring(0, 10) : '');
     setExistingSurgeryImages(s.image_paths || []);
     setSurgeryImages([]);
@@ -264,6 +282,13 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
       surgery_date: surgeryDate || null, image_paths: imagePaths,
       consent_image_paths: consentPaths,
       ...(clavien || hasClavienCol ? { clavien_dindo: clavien || null } : {}),
+      ...(hasOutcomeCols ? {
+        wound_infection: woundInfection === '' ? null : woundInfection === 'yes',
+        readmission_30d: readmission === '' ? null : readmission === 'yes',
+        length_of_stay: stayDays.trim() === '' ? null : Math.max(0, Math.min(365, parseInt(stayDays) || 0)),
+        topic_tags: topics,
+        operative_findings: opFindings,
+      } : {}),
     };
     const { data: saved, error } = editingSurgeryId
       ? await supabase.from('surgeries').update(payload).eq('id', editingSurgeryId).select('id').maybeSingle()
@@ -602,6 +627,11 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
               <Plus className="w-4 h-4" /> Add Follow-up Visit
             </button>
           )}
+          {!studyCase && (
+            <button onClick={() => setDoc({ kind: 'rx' })} className="flex items-center gap-2 px-4 py-2 text-slate-600 rounded-lg text-sm font-medium hover:bg-slate-100 transition" title="Print or WhatsApp the prescription on your letterhead (English / Tamil)">
+              <Printer className="w-4 h-4" /> Prescription
+            </button>
+          )}
           <button onClick={() => onEdit(patient)} className="flex items-center gap-2 px-4 py-2 text-slate-600 rounded-lg text-sm font-medium hover:bg-slate-100 transition">
             <Pencil className="w-4 h-4" /> Edit
           </button>
@@ -744,6 +774,7 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
                     {s.surgery_type && <span className="text-xs font-medium bg-sky-50 text-sky-600 px-2 py-0.5 rounded">{s.surgery_type}</span>}
                     <span className={`text-xs font-medium px-2 py-0.5 rounded ${s.role === 'assisted_by_me' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{s.role === 'assisted_by_me' ? 'Assisted' : 'Done by me'}</span>
                     <div className="ml-auto flex items-center gap-1">
+                      <button onClick={() => setDoc({ kind: 'opnote', surgery: s })} className="text-slate-400 hover:text-sky-600 transition p-1" title="Operative note — print, WhatsApp or attach to the case" aria-label="Operative note"><FileText className="w-3.5 h-3.5" /></button>
                       <button onClick={() => makeSlides(s)} disabled={slidesFor === s.id} className="text-slate-400 hover:text-teal-600 transition p-1 disabled:opacity-50" title="Download case presentation slides (no name or case ID)" aria-label="Case slides"><Presentation className="w-3.5 h-3.5" /></button>
                       <button onClick={() => openEditSurgery(s)} className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-sky-500 transition p-1"><Pencil className="w-3.5 h-3.5" /></button>
                       <button onClick={() => handleDeleteSurgery(s.id)} className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 transition p-1"><Trash2 className="w-3.5 h-3.5" /></button>
@@ -758,7 +789,21 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
                   {s.implants && (
                     <p className="text-xs text-slate-500 mt-2 flex items-start gap-1.5"><Wrench className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" /> <span><span className="text-slate-400">Implants:</span> {s.implants}</span></p>
                   )}
+                  {s.operative_findings && <p className="text-sm text-slate-600 mt-2 whitespace-pre-wrap"><span className="text-xs text-slate-400">Findings: </span>{s.operative_findings}</p>}
                   {s.procedure_notes && <p className="text-sm text-slate-600 mt-2 whitespace-pre-wrap">{s.procedure_notes}</p>}
+                  {(s.topic_tags?.length || s.wound_infection != null || s.readmission_30d != null || s.length_of_stay != null || s.op_note_path) ? (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {s.topic_tags?.map((t) => <span key={t} className="text-[11px] font-semibold rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5">{t}</span>)}
+                      {s.wound_infection != null && <span className={`text-[11px] font-semibold rounded-full px-2 py-0.5 ${s.wound_infection ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{s.wound_infection ? 'Wound infection' : 'No wound infection'}</span>}
+                      {s.readmission_30d != null && <span className={`text-[11px] font-semibold rounded-full px-2 py-0.5 ${s.readmission_30d ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{s.readmission_30d ? 'Readmitted ≤30 days' : 'No readmission'}</span>}
+                      {s.length_of_stay != null && <span className="text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 px-2 py-0.5">Stay {s.length_of_stay} day{s.length_of_stay === 1 ? '' : 's'}</span>}
+                      {s.op_note_path && (
+                        <button type="button" onClick={async () => { const u = await getImageUrl(s.op_note_path!); if (u) window.open(u, '_blank', 'noopener'); }} className="text-[11px] font-semibold rounded-full bg-sky-50 text-sky-700 px-2 py-0.5 inline-flex items-center gap-1">
+                          <FileText className="w-3 h-3" /> Operative note PDF
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
                   {s.outcome && <p className="text-xs text-emerald-700 bg-emerald-50 rounded-lg px-2.5 py-1.5 mt-2 inline-block">Outcome: {s.outcome}</p>}
                   {s.clavien_dindo && (
                     <p className={`text-xs rounded-lg px-2.5 py-1.5 mt-2 ml-1.5 inline-block ${isMajorComplication(s.clavien_dindo) ? 'text-rose-700 bg-rose-50' : s.clavien_dindo === 'none' ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'}`}>
@@ -845,9 +890,16 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
               <ClipboardCheck className="w-4 h-4 text-emerald-500" />
               <h2 className="font-semibold text-slate-700">Discharge Summary</h2>
             </div>
-            <button onClick={() => onEdit(patient)} className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 hover:text-emerald-700">
-              <Pencil className="w-4 h-4" /> Edit
-            </button>
+            <div className="flex items-center gap-3">
+              {patient.patient_type === 'ip' && (
+                <button onClick={() => setDoc({ kind: 'discharge' })} className="flex items-center gap-1.5 text-sm font-medium text-sky-600 hover:text-sky-700">
+                  <Printer className="w-4 h-4" /> Print / WhatsApp
+                </button>
+              )}
+              <button onClick={() => onEdit(patient)} className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 hover:text-emerald-700">
+                <Pencil className="w-4 h-4" /> Edit
+              </button>
+            </div>
           </div>
           {patient.patient_type !== 'ip' ? (
             <p className="text-sm text-slate-400 py-4 text-center">Discharge summary applies to IP patients.</p>
@@ -885,6 +937,9 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-sm font-medium text-slate-700">{formatDate(v.visit_date)}</span>
                     <div className="ml-auto flex items-center gap-1">
+                      {v.prescription_items?.rows?.length > 0 && (
+                        <button onClick={() => setDoc({ kind: 'rx', visit: v })} className="text-slate-400 hover:text-sky-600 transition p-1" title="Print or WhatsApp this prescription" aria-label="Print prescription"><Printer className="w-3.5 h-3.5" /></button>
+                      )}
                       <button onClick={() => openEditVisit(v)} className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-sky-500 transition p-1"><Pencil className="w-3.5 h-3.5" /></button>
                       <button onClick={() => handleDeleteVisit(v.id)} className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 transition p-1"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
@@ -1006,9 +1061,15 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
               <label htmlFor="pd-surgery-date" className="block text-sm font-medium text-slate-600 mb-1.5">Date of Surgery</label>
               <input id="pd-surgery-date" name="surgeryDate" type="date" value={surgeryDate} onChange={(e) => setSurgeryDate(e.target.value)} className="form-input" />
             </div>
+            {hasOutcomeCols && (
+              <div>
+                <label htmlFor="pd-findings" className="block text-sm font-medium text-slate-600 mb-1.5">Operative findings</label>
+                <textarea id="pd-findings" name="findings" value={opFindings} onChange={(e) => setOpFindings(e.target.value)} rows={3} className="form-input resize-none" placeholder="e.g. Distended gall bladder with multiple calculi, Calot's triangle dense adhesions…" />
+              </div>
+            )}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                <label htmlFor="pd-proc-notes" className="block text-sm font-medium text-slate-600">Procedure Notes / Intra-op Findings</label>
+                <label htmlFor="pd-proc-notes" className="block text-sm font-medium text-slate-600">{hasOutcomeCols ? 'Procedure details (steps)' : 'Procedure Notes / Intra-op Findings'}</label>
                 <span className="flex flex-wrap items-center gap-1">
                   <VoiceButton onText={(t) => setProcNotes((p) => (p.trim() ? `${p.trimEnd()} ${t}` : t))} />
                   <NoteTemplates procedureName={procName} notes={procNotes} onInsert={(c) => setProcNotes((p) => (p.trim() ? `${p.trimEnd()}
@@ -1029,12 +1090,36 @@ ${c}` : c))} />
                 {CLAVIEN_DINDO.map((c) => <option key={c.value} value={c.value}>{c.label}{c.value !== 'none' ? ` — ${c.hint}` : ''}</option>)}
               </select>
             </div>
+            {hasOutcomeCols && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {([['Wound infection', woundInfection, setWoundInfection], ['Readmitted within 30 days', readmission, setReadmission]] as const).map(([label, val, set]) => (
+                  <div key={label}>
+                    <span className="block text-sm font-medium text-slate-600 mb-1.5">{label}</span>
+                    <div className="flex gap-1.5">
+                      {([['', 'Not recorded'], ['no', 'No'], ['yes', 'Yes']] as const).map(([v, l]) => (
+                        <button key={v} type="button" onClick={() => set(v)} className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${val === v ? (v === 'yes' ? 'bg-rose-600 text-white' : v === 'no' ? 'bg-emerald-600 text-white' : 'bg-slate-600 text-white') : 'bg-slate-100 text-slate-500'}`}>{l}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div>
+                  <label htmlFor="pd-los" className="block text-sm font-medium text-slate-600 mb-1.5">Length of stay (days)</label>
+                  <input id="pd-los" name="los" type="number" min={0} max={365} value={stayDays} onChange={(e) => setStayDays(e.target.value)} className="form-input" placeholder="e.g. 3" />
+                </div>
+              </div>
+            )}
             <div>
               <label htmlFor="pd-implants" className="block text-sm font-medium text-slate-600 mb-1.5 flex items-center gap-1.5">
                 <Wrench className="w-3.5 h-3.5 text-slate-400" /> Implants
               </label>
               <input id="pd-implants" name="implants" type="text" value={implants} onChange={(e) => setImplants(e.target.value)} className="form-input" placeholder="e.g. Mesh, plate & screws, prosthesis..." />
             </div>
+            {hasOutcomeCols && (
+              <div>
+                <span className="block text-sm font-medium text-slate-600 mb-1.5">Exam topics (for revision)</span>
+                <TopicTagInput value={topics} onChange={setTopics} hintText={[procName, patient.diagnosis]} />
+              </div>
+            )}
             {editingSurgeryId && existingSurgeryImages.length > 0 && (
               <div>
                 <label className="block text-sm font-medium text-slate-600 mb-1.5">Existing Surgery Images</label>
@@ -1283,6 +1368,7 @@ ${c}` : c))} />
       )}
 
       {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} onClose={() => setGallery(null)} />}
+      {doc && <PatientDocModal doc={doc} patient={patient} surgeries={surgeries} followUps={followUps} onClose={() => setDoc(null)} onSaved={load} />}
 
       {newAttendanceId && (
         <PresentDutyPrompt

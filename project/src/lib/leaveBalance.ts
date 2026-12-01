@@ -35,7 +35,24 @@ export function leaveBalance(attendance: Pick<Attendance, 'hospital_id' | 'statu
     });
 }
 
-export interface UserSettings { leaveQuotas?: LeaveQuotas }
+export interface Letterhead {
+  doctorName?: string;
+  qualifications?: string;
+  designation?: string;
+  registration?: string;
+  clinicName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  footer?: string;
+}
+
+export interface UserSettings {
+  leaveQuotas?: LeaveQuotas;
+  letterhead?: Letterhead;
+  /** Post-operative instructions saved per procedure (lower-case name) for operative notes. */
+  postOpTemplates?: Record<string, string>;
+}
 
 /**
  * Per-doctor settings stored in user_settings (one JSON row), so they follow
@@ -59,5 +76,11 @@ export function useUserSettings() {
     return error?.message || null;
   }, []);
 
-  return { settings, available, save };
+  /** Change some settings, keeping whatever another screen saved meanwhile. */
+  const patch = useCallback(async (part: Partial<UserSettings>) => {
+    const { data } = await supabase.from('user_settings').select('settings').maybeSingle();
+    return save({ ...((data?.settings as UserSettings) || {}), ...part });
+  }, [save]);
+
+  return { settings, available, save, patch };
 }

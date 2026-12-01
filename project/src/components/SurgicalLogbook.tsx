@@ -93,6 +93,7 @@ export default function SurgicalLogbook() {
   const [hospitalFilter, setHospitalFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [topicFilter, setTopicFilter] = useState('');
   const [hpeByPatient, setHpeByPatient] = useState<Map<string, HpeInfo>>(new Map());
 
   const [doctorName, setDoctorName] = useState('');
@@ -163,6 +164,11 @@ export default function SurgicalLogbook() {
     new Map(rows.map((r) => r.hospital ? [r.hospital.id, r.hospital] : null).filter(Boolean) as [string, Hospital][]).values()
   );
 
+  // Exam topics used on any case, most used first — for the revision list.
+  const topicCounts = new Map<string, number>();
+  rows.forEach((r) => (r.surgery.topic_tags || []).forEach((t) => topicCounts.set(t, (topicCounts.get(t) || 0) + 1)));
+  const availableTopics = [...topicCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
   const availableTypes = Array.from(
     new Set(rows.map((r) => r.surgery.surgery_type).filter(Boolean))
   ).sort();
@@ -184,6 +190,7 @@ export default function SurgicalLogbook() {
       if (r.surgery.surgery_type !== typeFilter) return false;
     }
     if (categoryFilter && categorize(r.surgery) !== categoryFilter) return false;
+    if (topicFilter && !(r.surgery.topic_tags || []).some((t) => t.toLowerCase() === topicFilter.toLowerCase())) return false;
     return true;
   });
 
@@ -198,9 +205,10 @@ export default function SurgicalLogbook() {
   if (hospitalFilter) activeFilters.push(`Hospital: ${availableHospitals.find((h) => h.id === hospitalFilter)?.name || hospitalFilter}`);
   if (typeFilter) activeFilters.push(`Type: ${typeFilter}`);
   if (categoryFilter) activeFilters.push(`Category: ${categoryFilter}`);
+  if (topicFilter) activeFilters.push(`Topic: ${topicFilter}`);
 
   const clearFilters = () => {
-    setMonthFilter(''); setYearFilter(''); setHospitalFilter(''); setTypeFilter(''); setCategoryFilter('');
+    setMonthFilter(''); setYearFilter(''); setHospitalFilter(''); setTypeFilter(''); setCategoryFilter(''); setTopicFilter('');
   };
 
   const handleExportPdf = async () => {
@@ -683,13 +691,13 @@ export default function SurgicalLogbook() {
         <div className="flex items-center gap-2 mb-3">
           <Filter className="w-4 h-4 text-slate-400" />
           <span className="text-sm font-medium text-slate-600">Filter Records</span>
-          {(monthFilter || yearFilter || hospitalFilter || typeFilter || categoryFilter) && (
+          {(monthFilter || yearFilter || hospitalFilter || typeFilter || categoryFilter || topicFilter) && (
             <button onClick={clearFilters} className="ml-auto flex items-center gap-1 text-xs text-slate-400 hover:text-red-500 transition">
               <X className="w-3.5 h-3.5" /> Clear all
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
             <label htmlFor="log-filter-month" className="block text-xs font-medium text-slate-500 mb-1">Month</label>
             <select id="log-filter-month" name="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
@@ -725,7 +733,24 @@ export default function SurgicalLogbook() {
               {SURGERY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
+          <div>
+            <label htmlFor="log-filter-topic" className="block text-xs font-medium text-slate-500 mb-1">Exam topic</label>
+            <select id="log-filter-topic" name="topic" value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="">All topics</option>
+              {availableTopics.map(([t, c]) => <option key={t} value={t}>{t} ({c})</option>)}
+            </select>
+          </div>
         </div>
+        {availableTopics.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-3">
+            <span className="text-xs text-slate-400 mr-1">Revision list:</span>
+            {availableTopics.map(([t, c]) => (
+              <button key={t} type="button" onClick={() => setTopicFilter(topicFilter === t ? '' : t)} className={`text-xs font-semibold rounded-full px-2.5 py-1 transition ${topicFilter === t ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>
+                {t} · {c}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-4 mt-3 pt-3 border-t border-slate-100">
           <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-600">
             <input

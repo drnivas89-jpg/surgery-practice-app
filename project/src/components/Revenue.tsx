@@ -5,9 +5,11 @@ import { Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/
 import { formatCurrency, formatDate, todayLocalDateStr } from '@/lib/helpers';
 import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
 import FinancialYearSummary from './FinancialYearSummary';
+import HospitalBillModal from './HospitalBillModal';
+import { ageFlag, ageFlagLabel, daysOutstanding } from '@/lib/hospitalBill';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import { emptyProcedureCounts, procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError, procedureSummary } from '@/lib/procedureCounts';
-import { IndianRupee, Building2, Calendar, Plus, X, Trash2, Pencil, Activity, Receipt } from 'lucide-react';
+import { IndianRupee, Building2, Calendar, Plus, X, Trash2, Pencil, Activity, Receipt, FileText } from 'lucide-react';
 
 export default function Revenue() {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
@@ -19,6 +21,7 @@ export default function Revenue() {
   const [selectedHospital, setSelectedHospital] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [bill, setBill] = useState<{ hospitalId?: string; month?: string } | null>(null);
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [showTxnForm, setShowTxnForm] = useState(false);
@@ -305,6 +308,15 @@ export default function Revenue() {
           <h1 className="text-2xl font-bold text-slate-800">Revenue</h1>
           <p className="text-slate-500 text-sm mt-0.5">Track payments and revenue by hospital</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setBill({ hospitalId: selectedHospital, month: selectedMonth })}
+          disabled={hospitals.length === 0}
+          className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition shadow-sm disabled:opacity-50"
+        >
+          <FileText className="w-4 h-4" />
+          Monthly bill
+        </button>
         <button
           onClick={() => openPaymentForm()}
           disabled={hospitals.length === 0}
@@ -313,6 +325,7 @@ export default function Revenue() {
           <Plus className="w-4 h-4" />
           Record Payment
         </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -375,16 +388,20 @@ export default function Revenue() {
                   <th className="px-3 py-2 font-medium text-right">Billed</th>
                   <th className="px-3 py-2 font-medium text-right">Received</th>
                   <th className="px-3 py-2 font-medium text-right">Pending</th>
+                  <th className="px-3 py-2 font-medium"><span className="sr-only">Bill</span></th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTally.map((t) => (
-                  <tr key={`-`} className="border-b border-slate-50">
+                  <tr key={`${t.hospitalId}-${t.month}`} className="border-b border-slate-50">
                     <td className="px-3 py-2.5 font-medium text-slate-700 whitespace-nowrap">{formatMonth(t.month)}</td>
                     <td className="px-3 py-2.5 text-slate-500">{hospitalName(t.hospitalId)}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600 tabular-nums">{formatCurrency(t.generated)}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600 tabular-nums">{formatCurrency(t.received)}</td>
-                    <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${t.pending > 0 ? 'text-rose-600' : 'text-slate-300'}`}>{t.pending > 0 ? formatCurrency(t.pending) : '—'}</td>
+                    <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${t.pending > 0 ? 'text-rose-600' : 'text-slate-300'}`}>{t.pending > 0 ? formatCurrency(t.pending) : '—'}
+                      {t.pending > 0 && (() => { const f = ageFlag(daysOutstanding(t.month, todayLocalDateStr())); return f ? <span className={`block text-[10px] font-semibold ${f === '60' ? 'text-rose-700' : 'text-amber-600'}`}>{ageFlagLabel(f)}</span> : null; })()}
+                    </td>
+                    <td className="px-3 py-2.5 text-right"><button onClick={() => setBill({ hospitalId: t.hospitalId, month: t.month })} className="text-xs font-semibold text-sky-600 hover:text-sky-800">Bill</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -394,6 +411,13 @@ export default function Revenue() {
       </div>
 
       <FinancialYearSummary tally={selectedHospital === 'all' ? feeTally : feeTally.filter((t) => t.hospitalId === selectedHospital)} hospitalName={hospitalName} />
+
+      {bill && (
+        <HospitalBillModal
+          hospitals={hospitals} patients={patients} payments={payments} monthlyEntries={monthlyEntries} revenueTransactions={revenueTransactions}
+          tally={feeTally} initialHospitalId={bill.hospitalId} initialMonth={bill.month} onClose={() => setBill(null)}
+        />
+      )}
 
       {/* Hospital Breakdown */}
       <div className="bg-white rounded-xl border border-slate-200 p-5">

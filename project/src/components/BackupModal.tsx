@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { X, DatabaseBackup, FileSpreadsheet, FileJson, CheckCircle2, AlertCircle, Upload } from 'lucide-react';
+import { X, DatabaseBackup, FileSpreadsheet, FileJson, CheckCircle2, AlertCircle, Upload, Cloud } from 'lucide-react';
+import { AutoBackupState, BACKUP_FOLDER, connectedClouds, readAutoBackup, runCloudBackup } from '@/lib/autoBackup';
+import { providerInfo } from '@/lib/cloud/providers';
 import { fetchAllData, downloadExcelBackup, downloadJsonBackup, recordBackupDone, lastBackupDate, restoreJsonBackup, BackupData } from '@/lib/backup';
 import { formatDate } from '@/lib/helpers';
 
@@ -13,6 +15,20 @@ export default function BackupModal({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmRestore, setConfirmRestore] = useState<File | null>(null);
+  const clouds = user ? connectedClouds(user.id) : [];
+  const [auto, setAuto] = useState<AutoBackupState>(() => (user ? readAutoBackup(user.id) : {}));
+
+  const cloudNow = async () => {
+    if (!user) return;
+    setError(null);
+    setDone(null);
+    setBusy('Backing up to your cloud…');
+    const s = await runCloudBackup(user.id, { interactive: true });
+    setAuto(s);
+    setBusy(null);
+    if (s.lastError) setError(s.lastError);
+    else setDone(`Backed up to ${(s.savedTo || []).join(', ')}.`);
+  };
 
   const restore = async (file: File) => {
     if (!user) return;
@@ -76,6 +92,22 @@ export default function BackupModal({ onClose }: { onClose: () => void }) {
             <p className="text-xs text-slate-500">{last ? `Last backup on this device: ${formatDate(last)}` : 'No backup taken on this device yet'}</p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Close"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className={`rounded-xl border p-3 mb-3 text-sm ${clouds.length ? (auto.lastError ? 'border-rose-200 bg-rose-50' : 'border-emerald-200 bg-emerald-50') : 'border-slate-200 bg-slate-50'}`}>
+          <p className="font-semibold text-slate-800 flex items-center gap-1.5"><Cloud className="w-4 h-4" /> Automatic weekly backup</p>
+          {clouds.length ? (
+            <>
+              <p className="text-xs text-slate-600 mt-1">
+                Every 7 days, when the app is opened, a full backup is saved to {clouds.map((c) => providerInfo(c.kind).label).join(', ')} (folder “Surgery Practice / {BACKUP_FOLDER}”).
+                {auto.lastSuccess ? ` Last saved ${formatDate(auto.lastSuccess)}.` : ' Not run yet.'}
+              </p>
+              {auto.lastError && <p className="text-xs text-rose-700 mt-1">Last attempt failed: {auto.lastError}</p>}
+              <button onClick={cloudNow} disabled={!!busy} className="mt-2 px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold disabled:opacity-50">Back up to cloud now</button>
+            </>
+          ) : (
+            <p className="text-xs text-slate-500 mt-1">Connect Google Drive, OneDrive, Dropbox or other storage in Case Photos → Cloud storage, and your data is backed up there automatically every week.</p>
+          )}
         </div>
 
         <div className="space-y-2.5">

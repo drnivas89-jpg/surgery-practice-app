@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { Patient, Hospital, Payment, Surgery, MonthlyEntry, Attendance, RevenueTransaction, ClassEntry, GovHoliday } from '@/lib/types';
 import { formatDate, formatCurrency, daysUntil, todayLocalDateStr, monthRangeLocal, isHpeAwaiting } from '@/lib/helpers';
 import { lastBackupDate } from '@/lib/backup';
+import { AUTO_BACKUP_EVENT, connectedClouds, readAutoBackup } from '@/lib/autoBackup';
 import BackupModal from './BackupModal';
 import QuickLogModal from './QuickLogModal';
 import { getColSummary, ColCreditDate } from '@/lib/col';
@@ -78,6 +79,15 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [showQuickLog, setShowQuickLog] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [lastBackup, setLastBackup] = useState(() => lastBackupDate());
+  const readAuto = () => (user && connectedClouds(user.id).length ? readAutoBackup(user.id) : null);
+  const [autoBackup, setAutoBackup] = useState(readAuto);
+  useEffect(() => {
+    const sync = () => { setAutoBackup(readAuto()); setLastBackup(lastBackupDate()); };
+    sync();
+    window.addEventListener(AUTO_BACKUP_EVENT, sync);
+    return () => window.removeEventListener(AUTO_BACKUP_EVENT, sync);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
   const [loading, setLoading] = useState(true);
   const [colYear, setColYear] = useState(new Date().getFullYear());
   const [colDetail, setColDetail] = useState<ColDetailKind | null>(null);
@@ -179,9 +189,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       const ungraded = surgeries.some((s) => 'clavien_dindo' in s)
         ? surgeries.filter((s) => !s.clavien_dindo).map((s) => ({ patientName: patientById.get(s.patient_id)?.patient_name || 'Unknown', surgeryDate: s.surgery_date }))
         : [];
-      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup });
+      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup, autoBackup });
     },
-    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup]
+    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup, autoBackup]
   ).filter((a) => !dismissed.includes(alertKey(a)));
   const dismissAlert = (a: DashboardAlert) => {
     const next = [...dismissed, alertKey(a)];
@@ -375,7 +385,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         />
       )}
 
-      {showBackup && <BackupModal onClose={() => { setShowBackup(false); setLastBackup(lastBackupDate()); }} />}
+      {showBackup && <BackupModal onClose={() => { setShowBackup(false); setLastBackup(lastBackupDate()); setAutoBackup(readAuto()); }} />}
 
       {colDetail && (
         <ColDetailsModal kind={colDetail} year={colYear} items={colItems[colDetail]} onClose={() => setColDetail(null)} />

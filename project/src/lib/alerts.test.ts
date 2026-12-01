@@ -58,4 +58,12 @@ describe('dashboard alerts', () => {
     expect(buildDashboardAlerts({ ...base, lastBackup: null }).map((a) => a.kind)).toEqual(['backup']);
     expect(buildDashboardAlerts({ ...base, lastBackup: '2026-10-01' })[0].detail).toBe('Last backup was 47 days ago.');
   });
+
+  it('automatic cloud backup replaces the reminder and warns on failure', () => {
+    const base = { today, availableCredits: [], patients: [], colContext: buildColContext([], []), lastBackup: null };
+    expect(buildDashboardAlerts({ ...base, autoBackup: { lastSuccess: '2026-11-15' } })).toEqual([]);
+    expect(buildDashboardAlerts({ ...base, autoBackup: { lastSuccess: '2026-11-01' } })[0].title).toBe('Automatic backup is overdue');
+    const failed = buildDashboardAlerts({ ...base, autoBackup: { lastSuccess: '2026-11-15', lastError: 'Google Drive: sign in again' } });
+    expect(failed[0]).toMatchObject({ tone: 'rose', title: 'Automatic backup failed', detail: 'Google Drive: sign in again' });
+  });
 });

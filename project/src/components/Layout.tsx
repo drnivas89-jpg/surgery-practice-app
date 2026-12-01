@@ -6,6 +6,7 @@ import { useOnline } from '@/lib/offline';
 import RecycleBinModal from './RecycleBinModal';
 import SearchPalette from './SearchPalette';
 import BackupModal from './BackupModal';
+import { maybeRunAutoBackup } from '@/lib/autoBackup';
 
 export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos';
 
@@ -168,6 +169,13 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
   const [showBackup, setShowBackup] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showBin, setShowBin] = useState(false);
+
+  // Automatic weekly backup to the doctor's connected cloud, a little after the app opens.
+  useEffect(() => {
+    if (!user) return;
+    const t = window.setTimeout(() => { maybeRunAutoBackup(user.id).catch(() => { /* status recorded for the Dashboard */ }); }, 15000);
+    return () => window.clearTimeout(t);
+  }, [user]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

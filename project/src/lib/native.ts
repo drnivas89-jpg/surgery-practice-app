@@ -21,6 +21,7 @@ interface ClinicalPhotosPlugin {
   addListener(event: 'oauthRedirect', fn: (d: { url: string }) => void): Promise<PluginListenerHandle>;
   canAuthenticate(): Promise<{ available: boolean; reason: '' | 'no-lock-set' | 'unsupported' }>;
   authenticate(o: { reason?: string }): Promise<{ success: boolean; message?: string }>;
+  shareFile(o: { data: string; name: string; mimeType?: string; text?: string; phone?: string; whatsapp?: boolean }): Promise<void>;
 }
 
 export const ClinicalPhotos = registerPlugin<ClinicalPhotosPlugin>('ClinicalPhotos');

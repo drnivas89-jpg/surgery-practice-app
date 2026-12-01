@@ -59,11 +59,15 @@ export interface AlertSources {
   photosPending?: { inbox: number; reviewCases: number };
   /** yyyy-mm-dd of the last backup taken on this device, or null. */
   lastBackup?: string | null;
+  /** Automatic weekly cloud backup on this device (only when a cloud is connected). */
+  autoBackup?: { lastSuccess?: string | null; lastError?: string | null } | null;
 }
+
+export const AUTO_BACKUP_WARN_DAYS = 10;
 
 // Computed fresh on every Dashboard load — nothing is stored, so alerts
 // always reflect the current data and disappear once the cause is fixed.
-export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup }: AlertSources): DashboardAlert[] {
+export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup, autoBackup }: AlertSources): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   // COL credits about to be wasted, soonest first.
@@ -169,6 +173,17 @@ export function buildDashboardAlerts({ today, availableCredits, patients, colCon
       title: photosPending.reviewCases > 0 ? `${plural(photosPending.reviewCases, 'photo case')} waiting for review` : 'New case photos to sort',
       detail: `${parts.join(' · ')}. Nothing is archived until you approve it.`,
     });
+  }
+
+  if (autoBackup) {
+    // Automatic weekly backup replaces the manual reminder; warn only when it fails or stops.
+    const age = autoBackup.lastSuccess ? daysBetween(autoBackup.lastSuccess, today) : null;
+    if (autoBackup.lastError) {
+      alerts.push({ id: 'backup', kind: 'backup', tone: 'rose', title: 'Automatic backup failed', detail: autoBackup.lastError });
+    } else if (age !== null && age >= AUTO_BACKUP_WARN_DAYS) {
+      alerts.push({ id: 'backup', kind: 'backup', tone: 'amber', title: 'Automatic backup is overdue', detail: `Last cloud backup was ${age} days ago.` });
+    }
+    return alerts;
   }
 
   const backupAge = lastBackup ? daysBetween(lastBackup, today) : null;
