@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { moveToBin, binParts } from '@/lib/recycleBin';
-import { addPhotos } from '@/lib/casePhotos';
+import { addPhotos, signedUrls } from '@/lib/casePhotos';
+import { stageLabel } from '@/lib/casePhotoModel';
 import { useAuth } from '@/lib/auth';
 import { Patient, Surgery, FollowUp, FollowUpVisit, Payment, SurgeryType, Investigation, Vitals, ProcedureCategory } from '@/lib/types';
 import { formatDate, formatCurrency, uploadImage, getImageUrl, ensurePresentAttendance, todayLocalDateStr, isSurgicalCase } from '@/lib/helpers';
@@ -62,6 +63,8 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   const [newTypeName, setNewTypeName] = useState('');
   const [newAttendanceId, setNewAttendanceId] = useState<string | null>(null);
   const [gallery, setGallery] = useState<{ images: GalleryImage[]; start: number } | null>(null);
+  // Approved Case Photos for each surgery (+ how many still wait for review).
+  const [casePhotos, setCasePhotos] = useState<Record<string, { approved: { url: string; caption: string }[]; pending: number }>>({});
 
   // Surgery form
   const [showSurgeryForm, setShowSurgeryForm] = useState(false);
@@ -165,6 +168,26 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
       if (url) urlMap[path] = url;
     }
     setImageUrls(urlMap);
+
+    const ids = (s || []).map((x) => x.id);
+    if (ids.length) {
+      const { data: cp } = await supabase
+        .from('case_photos')
+        .select('id, surgery_id, status, clean_path, presentation_path, stage, stage_detail, taken_at, created_at')
+        .in('surgery_id', ids);
+      const rows = (cp || []).sort((a, b) => (a.taken_at || a.created_at).localeCompare(b.taken_at || b.created_at));
+      const approved = rows.filter((r) => r.status === 'approved' && (r.presentation_path || r.clean_path));
+      const urls = await signedUrls(approved.map((r) => r.presentation_path || r.clean_path));
+      const map: Record<string, { approved: { url: string; caption: string }[]; pending: number }> = {};
+      for (const r of rows) {
+        const m = (map[r.surgery_id] ||= { approved: [], pending: 0 });
+        if (r.status === 'approved') {
+          const url = urls[r.presentation_path || r.clean_path];
+          if (url) m.approved.push({ url, caption: stageLabel(r.stage, r.stage_detail) });
+        } else if (r.status !== 'discarded') m.pending++;
+      }
+      setCasePhotos(map);
+    } else setCasePhotos({});
   }, [patientId]);
 
   useEffect(() => { load(); }, [load]);
@@ -767,6 +790,32 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
                             <img src={imageUrls[path]} alt={`Surgery ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-slate-200 hover:opacity-80 transition" />
                           </button>
                         ) : null)}
+                      </div>
+                    </div>
+                  )}
+                  {casePhotos[s.id] && (casePhotos[s.id].approved.length > 0 || casePhotos[s.id].pending > 0) && (
+                    <div className="mt-3">
+                      <p className="text-xs text-slate-400 mb-1.5">
+                        Case Photos{casePhotos[s.id].approved.length ? ` · ${casePhotos[s.id].approved.length} approved` : ''}
+                        {casePhotos[s.id].pending > 0 && <span className="ml-1 text-amber-600 font-medium">· {casePhotos[s.id].pending} waiting for review in Case Photos</span>}
+                      </p>
+                      <div className="flex gap-2 flex-wrap">
+                        {casePhotos[s.id].approved.map((ph, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              const label = [patient.patient_name, s.procedure_name, s.surgery_date ? formatDate(s.surgery_date) : ''].filter(Boolean).join(' · ');
+                              setGallery({
+                                images: casePhotos[s.id].approved.map((x, n) => ({ url: x.url, caption: `${x.caption || `Photo ${n + 1}`} — ${label}`, fileName: `case-photo-${n + 1}.jpg` })),
+                                start: i,
+                              });
+                            }}
+                            aria-label={`Open case photo ${i + 1}`}
+                          >
+                            <img src={ph.url} alt={`Case photo ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border border-sky-200 hover:opacity-80 transition" />
+                          </button>
+                        ))}
                       </div>
                     </div>
                   )}

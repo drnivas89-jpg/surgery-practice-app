@@ -11,6 +11,8 @@ export interface QueuedPhoto {
   source: 'camera' | 'upload';
   deviceUri: string | null;
   surgeryId: string | null;
+  /** Put the photo straight into this Inbox group. */
+  groupHint?: string;
   addedAt: number;
 }
 

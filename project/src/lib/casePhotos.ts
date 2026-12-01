@@ -40,7 +40,7 @@ export interface CaseSurgery {
   anaesthesia_type: string;
   implants: string;
   procedure_notes: string;
-  patient: { id: string; patient_name: string; diagnosis: string | null; unique_id: string } | null;
+  patient: { id: string; patient_name: string; diagnosis: string | null; unique_id: string; age?: number | null; sex?: string | null; hospital?: { name: string } | null } | null;
 }
 
 export const friendlyPhotoError = (m: string) =>
@@ -50,7 +50,7 @@ export async function loadCasePhotos() {
   const [photos, surgeries] = await Promise.all([
     supabase.from('case_photos').select('*').order('created_at', { ascending: true }),
     supabase.from('surgeries')
-      .select('id, patient_id, procedure_name, surgery_date, created_at, image_paths, anaesthesia_type, implants, procedure_notes, patient:patients(id, patient_name, diagnosis, unique_id)')
+      .select('id, patient_id, procedure_name, surgery_date, created_at, image_paths, anaesthesia_type, implants, procedure_notes, patient:patients(id, patient_name, diagnosis, unique_id, age, sex, hospital:hospitals(name))')
       .order('surgery_date', { ascending: false, nullsFirst: false }),
   ]);
   return {
@@ -85,6 +85,7 @@ async function uploadQueued(q: QueuedPhoto) {
     id: q.id, source: q.source, taken_at: taken ? taken.toISOString() : null, original_path: path,
     ...(q.deviceUri ? { device_uri: q.deviceUri } : {}),
     ...(q.surgeryId ? { surgery_id: q.surgeryId } : {}),
+    ...(q.groupHint ? { group_hint: q.groupHint } : {}),
   }, { onConflict: 'id', ignoreDuplicates: true });
   if (error) throw new Error(friendlyPhotoError(error.message));
 }
@@ -124,12 +125,12 @@ export function flushQueue(userId: string, onProgress?: (done: number, total: nu
 export async function addPhotos(
   userId: string,
   files: File[],
-  opts: { source: 'camera' | 'upload'; deviceUris?: (string | null)[]; surgeryId?: string | null; onProgress?: (done: number, total: number) => void },
+  opts: { source: 'camera' | 'upload'; deviceUris?: (string | null)[]; surgeryId?: string | null; groupHint?: string; onProgress?: (done: number, total: number) => void },
 ) {
   const now = Date.now();
   await enqueue(files.map((file, i) => ({
     id: crypto.randomUUID(), userId, file, source: opts.source,
-    deviceUri: opts.deviceUris?.[i] || null, surgeryId: opts.surgeryId || null, addedAt: now + i,
+    deviceUri: opts.deviceUris?.[i] || null, surgeryId: opts.surgeryId || null, groupHint: opts.groupHint, addedAt: now + i,
   })));
   notifyQueue();
   return flushQueue(userId, opts.onProgress);

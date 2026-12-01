@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
+import { ArrowLeftRight, Camera, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 import CloudStorage from './CloudStorage';
@@ -164,6 +164,13 @@ export default function CasePhotos() {
   const caseNos = useMemo(() => caseNumbers(surgeries), [surgeries]);
   const surgeryById = useMemo(() => new Map(surgeries.map((s) => [s.id, s])), [surgeries]);
   const caseName = (s: CaseSurgery) => caseFolderName(s, caseNos.get(s.id));
+  // Patient details from the linked surgical case entry.
+  const patientLine = (s: CaseSurgery) => {
+    const p = s.patient;
+    const ageSex = [p?.age ? `y` : '', p?.sex || ''].filter(Boolean).join('/');
+    return [p?.patient_name || '—', ageSex, p?.unique_id ? `UHID ` : '', p?.hospital?.name || ''].filter(Boolean).join(' · ');
+  };
+  const caseLine = (s: CaseSurgery) => [s.patient?.diagnosis || '', s.procedure_name || '', s.surgery_date ? formatDate(s.surgery_date) : ''].filter(Boolean).join(' · ');
 
   // ---------- Each doctor's own cloud storage ----------
   const [showCloud, setShowCloud] = useState(false);
@@ -290,15 +297,51 @@ export default function CasePhotos() {
     setPicker(null);
     run(updatePhotos(ids, { surgery_id: surgeryId, group_hint: '' })).then(() => setTab('review'));
   };
-  const moveTo = (targetKey: string) => {
+  /** Group key for photos added/moved into a group: groups built from capture time get a fixed key first. */
+  const keyFor = (targetKey: string) => (targetKey.startsWith('m:') ? targetKey : `m:${crypto.randomUUID()}`);
+  const moveIds = (ids: string[], targetKey: string) => {
     const target = groups.find((g) => g.key === targetKey);
-    const hint = targetKey.startsWith('m:') ? targetKey : `m:${crypto.randomUUID()}`;
-    const ids = [...selected, ...(target && targetKey !== 'new' ? target.photos.map((p) => p.id) : [])];
-    run(updatePhotos([...new Set(ids)], { group_hint: hint }));
+    const hint = keyFor(targetKey);
+    const all = [...ids, ...(target && targetKey !== 'new' ? target.photos.map((p) => p.id) : [])];
+    return run(updatePhotos([...new Set(all)], { group_hint: hint }));
   };
+  const moveTo = (targetKey: string) => moveIds([...selected], targetKey);
   const discard = () => {
     const list = inbox.filter((p) => selected.has(p.id));
     if (list.length && confirm(`Delete ${list.length} photo(s) permanently?`)) run(discardPhotos(list));
+  };
+  const removeOne = (p: CasePhoto) => {
+    if (confirm('Remove this photo? It is deleted permanently.')) run(discardPhotos([p]));
+  };
+
+  // "Move to another group" for one photo.
+  const [moveMenu, setMoveMenu] = useState<CasePhoto | null>(null);
+
+  // "Add photos" straight into an Inbox group, or into a case.
+  const addInput = useRef<HTMLInputElement>(null);
+  const addTarget = useRef<{ groupKey?: string; surgeryId?: string } | null>(null);
+  const openAdd = (target: { groupKey?: string; surgeryId?: string }) => { addTarget.current = target; addInput.current?.click(); };
+  const onAddFiles = async (list: FileList | null) => {
+    const files = Array.from(list || []);
+    if (addInput.current) addInput.current.value = '';
+    const target = addTarget.current;
+    if (!user || !files.length || !target) return;
+    setError(null);
+    setUploading({ done: 0, total: files.length });
+    try {
+      let groupHint: string | undefined;
+      if (target.groupKey) {
+        groupHint = keyFor(target.groupKey);
+        const g = groups.find((x) => x.key === target.groupKey);
+        // Pin the existing photos of a time-based group to the same key so they stay together.
+        if (g && !target.groupKey.startsWith('m:')) await updatePhotos(g.photos.map((p) => p.id), { group_hint: groupHint });
+      }
+      reportQueue(await addPhotos(user.id, files, { source: 'upload', surgeryId: target.surgeryId, groupHint, onProgress: (done, total) => setUploading({ done, total }) }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setUploading(null);
+    load();
   };
 
   const selectedApproved = photos.filter((p) => p.status === 'approved' && selected.has(p.id));
@@ -317,7 +360,7 @@ export default function CasePhotos() {
   const reviewCase = reviewing ? reviewCases.find((c) => c.surgery.id === reviewing) : null;
 
   // Big thumbnails: tap to select/deselect (clear tick), magnifier to view full-screen with zoom.
-  const thumb = (p: CasePhoto, path: string | null, opts: { selectable: boolean; onOpen?: () => void; caption?: string; onZoom?: () => void }) => {
+  const thumb = (p: CasePhoto, path: string | null, opts: { selectable: boolean; onOpen?: () => void; caption?: string; onZoom?: () => void; inboxTools?: boolean }) => {
     const sel = selected.has(p.id);
     return (
       <div key={p.id} className={`relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden flex-shrink-0 bg-slate-100 transition ${sel ? 'ring-4 ring-sky-500' : ''}`}>
@@ -341,6 +384,16 @@ export default function CasePhotos() {
           </button>
         )}
         {opts.caption && <span className="pointer-events-none absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] px-1.5 py-0.5 truncate">{opts.caption}</span>}
+        {opts.inboxTools && (
+          <div className="absolute bottom-1.5 inset-x-1.5 flex justify-between">
+            <button type="button" onClick={() => setMoveMenu(p)} className="w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75" aria-label="Move to another group" title="Move to another group">
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" onClick={() => removeOne(p)} className="w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-rose-600" aria-label="Remove photo" title="Remove photo">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -376,6 +429,7 @@ export default function CasePhotos() {
           )}
           <input ref={cameraInput} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => onFiles(e.target.files, 'camera')} />
           <input ref={uploadInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => onFiles(e.target.files, 'upload')} />
+          <input ref={addInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => onAddFiles(e.target.files)} />
         </div>
       </div>
 
@@ -458,7 +512,10 @@ export default function CasePhotos() {
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {g.photos.map((p, i) => thumb(p, p.original_path, { selectable: true, onZoom: () => viewPhotos(g.photos, i, (x) => x.original_path) }))}
+                      {g.photos.map((p, i) => thumb(p, p.original_path, { selectable: true, inboxTools: true, onZoom: () => viewPhotos(g.photos, i, (x) => x.original_path) }))}
+                      <button type="button" onClick={() => openAdd({ groupKey: g.key })} className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 hover:border-sky-400 hover:text-sky-600 flex flex-col items-center justify-center gap-1 text-xs font-semibold" aria-label="Add photos to this group">
+                        <ImagePlus className="w-5 h-5" /> Add photos
+                      </button>
                     </div>
                   </div>
                 );
@@ -480,9 +537,11 @@ export default function CasePhotos() {
               <div className="flex flex-wrap items-center gap-2 mb-3">
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-700 text-sm truncate">{caseName(surgery)}</p>
-                  <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || '—'} · {list.length} photo{list.length === 1 ? '' : 's'} · viewed {list.filter((p) => p.edits?.viewed).length}/{list.length}</p>
+                  <p className="text-xs text-slate-600 truncate">{patientLine(surgery)}</p>
+                  <p className="text-xs text-slate-400 truncate">{list.length} photo{list.length === 1 ? '' : 's'} · viewed {list.filter((p) => p.edits?.viewed).length}/{list.length}</p>
                 </div>
-                <button onClick={() => run(updatePhotos(list.map((p) => p.id), { surgery_id: null }))} className="ml-auto btn-secondary py-1.5" title="Send back to Inbox"><Undo2 className="w-4 h-4" /> Unassign</button>
+                <button onClick={() => openAdd({ surgeryId: surgery.id })} disabled={!!uploading} className="ml-auto btn-secondary py-1.5" title="Add more photos to this case"><ImagePlus className="w-4 h-4" /> Add photos</button>
+                <button onClick={() => run(updatePhotos(list.map((p) => p.id), { surgery_id: null }))} className="btn-secondary py-1.5" title="Send back to Inbox"><Undo2 className="w-4 h-4" /> Unassign</button>
                 <button onClick={() => setReviewing(surgery.id)} className="btn-primary py-1.5"><ShieldCheck className="w-4 h-4" /> Review</button>
               </div>
               <div className="flex flex-wrap gap-2">{list.map((p) => thumb(p, p.original_path, { selectable: false, onOpen: () => setReviewing(surgery.id), caption: stageLabel(p.stage, p.stage_detail) }))}</div>
@@ -513,7 +572,8 @@ export default function CasePhotos() {
                   <FolderOpen className="w-4 h-4 text-amber-500" />
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-700 text-sm truncate">{caseName(surgery)}</p>
-                    <p className="text-xs text-slate-500 truncate">{surgery.patient?.patient_name || '—'}{surgery.patient?.diagnosis ? ` · ${surgery.patient.diagnosis}` : ''}</p>
+                    <p className="text-xs text-slate-600 truncate">{patientLine(surgery)}</p>
+                    <p className="text-xs text-slate-400 truncate">{caseLine(surgery)}</p>
                   </div>
                   {cloudKinds.length > 0 && (() => {
                     const st = caseCloudStatus(ordered, cloudKinds);
@@ -530,6 +590,7 @@ export default function CasePhotos() {
                     {allSel ? 'Clear' : 'Select all'}
                   </button>
                   <button onClick={() => setGallery({ images, start: 0 })} className="text-xs font-semibold text-slate-500 hover:text-slate-700">View</button>
+                  <button onClick={() => openAdd({ surgeryId: surgery.id })} disabled={!!uploading} className="text-xs font-semibold text-sky-600 inline-flex items-center gap-1" title="New photos go to Pending review first"><ImagePlus className="w-3.5 h-3.5" /> Add photos</button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {ordered.map((p, i) => thumb(p, p.presentation_path || p.clean_path, { selectable: true, caption: stageLabel(p.stage, p.stage_detail), onZoom: () => setGallery({ images, start: i }) }))}
@@ -596,6 +657,29 @@ export default function CasePhotos() {
         <PhotoStudio photo={editing} cleanUrl={urls[editing.clean_path]} onClose={() => setEditing(null)} onSaved={() => { setSelected(new Set()); load().then(() => backup(false)); }} />
       )}
       {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} onClose={() => setGallery(null)} />}
+      {moveMenu && (
+        <div className="fixed inset-0 bg-slate-950/40 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setMoveMenu(null)}>
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl p-5 w-full sm:max-w-sm shadow-2xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-slate-800">Move photo to…</h2>
+              <button onClick={() => setMoveMenu(null)} className="text-slate-400 hover:text-slate-600" aria-label="Close"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="space-y-1.5">
+              {groups.map((g, gi) => {
+                const here = g.photos.some((p) => p.id === moveMenu.id);
+                if (here || g.key === 'untimed') return null;
+                return (
+                  <button key={g.key} onClick={() => { moveIds([moveMenu.id], g.key); setMoveMenu(null); }} className="w-full text-left rounded-xl border border-slate-200 px-3 py-2.5 hover:bg-sky-50 hover:border-sky-300">
+                    <span className="block text-sm font-semibold text-slate-700">Group {gi + 1}{g.start ? ` · ${formatDate(localDate(g.start))} ${timeOf(g.start)}` : ''}</span>
+                    <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}</span>
+                  </button>
+                );
+              })}
+              <button onClick={() => { moveIds([moveMenu.id], 'new'); setMoveMenu(null); }} className="w-full rounded-xl border-2 border-dashed border-sky-300 text-sky-700 font-semibold text-sm py-2.5 hover:bg-sky-50">+ New group</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
