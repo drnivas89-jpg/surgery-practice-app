@@ -303,11 +303,12 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           </div>
         </SummaryCard>
 
-        <SummaryCard icon={Activity} tone="bg-violet-100 text-violet-600" title="Surgery" onClick={() => onNavigate('patients')}>
-          <div className="grid grid-cols-3 gap-2 text-center">
+        <SummaryCard icon={Activity} tone="bg-violet-100 text-violet-600" title="Procedures" onClick={() => onNavigate('patients')}>
+          <div className="grid grid-cols-4 gap-1.5 text-center">
             <Stat value={globalSurgeryCategories.Major} label="Major" color="text-violet-700" />
             <Stat value={globalSurgeryCategories.Minor} label="Minor" color="text-sky-700" />
             <Stat value={globalSurgeryCategories.Bedside} label="Bedside" color="text-emerald-700" />
+            <Stat value={globalSurgeryCategories.Endoscopy} label="Endo" color="text-amber-700" />
           </div>
         </SummaryCard>
 

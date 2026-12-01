@@ -222,7 +222,7 @@ export default function Reports() {
       ['Surgical Practice Report'], ['Scope', scopeLabel || ''], ['Generated', new Date().toLocaleString('en-GB')], ['Date Range', rangeLabel], [],
       ['Metric', 'Value'],
       ['OP', globalCensus.op], ['IP', globalCensus.ip], ['Opinion', globalCensus.opinion],
-      ['Surgeries', totalSurgeries],
+      ['Procedures', totalSurgeries],
       ...LEAVE_BREAKDOWN_KEYS.map((k) => [`Leave — ${k.label}`, globalLeave[k.key]]),
       ['COL Accrued', globalCol.accrued], ['COL Redeemed', globalCol.redeemed], ['COL Available', globalCol.available],
       ['Fees Generated', globalFees.generated], ['Fees Received', globalFees.received], ['Fees Pending (monthly tally)', globalFees.pending], ['Excess Paid (monthly tally)', globalFees.excess],
@@ -230,7 +230,7 @@ export default function Reports() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryRows), 'Summary');
 
     const hospitalRows = [
-      ['Hospital', 'OP', 'IP', 'Opinion', 'Surgeries', 'Present', 'Duties', ...LEAVE_BREAKDOWN_KEYS.map((k) => k.label), 'COL Accrued', 'COL Available', 'Fees Generated', 'Fees Received', 'Pending', 'Excess Paid'],
+      ['Hospital', 'OP', 'IP', 'Opinion', 'Procedures', 'Present', 'Duties', ...LEAVE_BREAKDOWN_KEYS.map((k) => k.label), 'COL Accrued', 'COL Available', 'Fees Generated', 'Fees Received', 'Pending', 'Excess Paid'],
       ...activeSummaries.map((hs) => [
         hs.hospital.name, hs.opCount, hs.ipCount, hs.opinionCount, hs.surgeriesCount, hs.present, hs.dutyCount,
         ...LEAVE_BREAKDOWN_KEYS.map((k) => hs.leaveBreakdown[k.key]), hs.colAccrued, hs.colAvailable,
@@ -243,7 +243,7 @@ export default function Reports() {
 
     if (level === 'hospital' && selectedHospitalSummary) {
       const dateRows = [
-        ['Date', 'Attendance', 'COL Reason', 'OP', 'IP', 'Opinion', 'Surgeries', 'Fees Generated', 'Fees Received', 'Pending'],
+        ['Date', 'Attendance', 'COL Reason', 'OP', 'IP', 'Opinion', 'Procedures', 'Fees Generated', 'Fees Received', 'Pending'],
         ...selectedHospitalSummary.days.map((d) => [
           formatDate(d.date), d.attendanceStatusLabel || 'No Entry', d.colReason || '', d.opCount, d.ipCount, d.opinionCount,
           d.surgeriesCount, d.feesGenerated, d.feesReceived, d.pendingFees,
@@ -268,7 +268,7 @@ export default function Reports() {
         columns: [
           { label: 'Date', width: 60 }, { label: 'Attendance', width: 70 }, { label: 'COL Reason', width: 85 },
           { label: 'OP', width: 25, align: 'right' }, { label: 'IP', width: 25, align: 'right' }, { label: 'Opinion', width: 40, align: 'right' },
-          { label: 'Surgeries', width: 45, align: 'right' }, { label: 'Fees Gen.', width: 60, align: 'right' },
+          { label: 'Procedures', width: 45, align: 'right' }, { label: 'Fees Gen.', width: 60, align: 'right' },
           { label: 'Fees Rec.', width: 60, align: 'right' }, { label: 'Pending', width: 60, align: 'right' },
         ],
         rows: selectedHospitalSummary.days.map((d) => [
@@ -311,7 +311,7 @@ export default function Reports() {
       subtitle: rangeLabel,
       columns: [
         { label: 'Hospital', width: 100 }, { label: 'OP', width: 30, align: 'right' }, { label: 'IP', width: 30, align: 'right' }, { label: 'Opinion', width: 45, align: 'right' },
-        { label: 'Surgeries', width: 50, align: 'right' }, { label: 'Leave (CL/WO/Med/PDO/COL/Oth)', width: 105, align: 'right' },
+        { label: 'Procedures', width: 50, align: 'right' }, { label: 'Leave (CL/WO/Med/PDO/COL/Oth)', width: 105, align: 'right' },
         { label: 'Fees Gen.', width: 58, align: 'right' }, { label: 'Fees Rec.', width: 58, align: 'right' }, { label: 'Pending', width: 58, align: 'right' }, { label: 'Excess', width: 58, align: 'right' },
       ],
       rows: activeSummaries.map((hs) => [

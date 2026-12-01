@@ -843,7 +843,7 @@ export default function Revenue() {
                   />
                 </div>
               </div>
-              <ProcedureCountsInput idPrefix="rev-entry" value={entryProcs} onChange={setEntryProcs} />
+              <ProcedureCountsInput idPrefix="rev-entry" value={entryProcs} onChange={setEntryProcs} hospitalId={entryHospital} date={entryDate} />
               <div>
                 <label htmlFor="rev-entry-notes" className="block text-sm font-medium text-slate-600 mb-1.5">Notes</label>
                 <input

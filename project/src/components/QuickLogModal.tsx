@@ -132,7 +132,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
             {num('ql-fees-rec', 'Fees received (₹)', feesRec, setFeesRec, '0.01')}
           </div>
         )}
-        {attState.choice === 'duty' && <ProcedureCountsInput idPrefix="ql" value={procs} onChange={setProcs} />}
+        {attState.choice === 'duty' && <ProcedureCountsInput idPrefix="ql" value={procs} onChange={setProcs} hospitalId={hospitalId} date={date} />}
 
         {error && <p className="text-sm text-red-600 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> {error}</p>}
         <button type="submit" disabled={saving || !hospitalId} className="w-full py-3 rounded-xl bg-sky-600 text-white font-semibold hover:bg-sky-700 transition disabled:opacity-50">

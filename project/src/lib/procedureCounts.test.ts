@@ -43,3 +43,19 @@ describe('daily procedure numbers', () => {
     expect(procedureSummary({})).toBe('');
   });
 });
+
+describe('case entries + extra procedures, counted once', () => {
+  it('adds that day\'s case entries to the extra procedures by category', async () => {
+    const { combineProcedures, combinedSummary } = await import('./procedureCounts');
+    const c = combineProcedures({ Major: 1, Minor: 1 }, { procedures_minor: 2, procedures_endoscopy: 1 });
+    expect(c).toMatchObject({ total: 5, fromCases: 2, extra: 3 });
+    expect(c.byCategory).toMatchObject({ Major: 1, Minor: 3, Endoscopy: 1, Bedside: 0 });
+    expect(combinedSummary(c)).toBe('5 (Major 1, Minor 3, Endoscopy 1) · 2 from cases');
+  });
+  it('works with no daily entry, or no cases', async () => {
+    const { combineProcedures, combinedSummary } = await import('./procedureCounts');
+    expect(combineProcedures({ Bedside: 1 }, null).total).toBe(1);
+    expect(combinedSummary(combineProcedures({}, { procedures_major: 2 }))).toBe('2 (Major 2)');
+    expect(combinedSummary(combineProcedures({}, null))).toBe('');
+  });
+});

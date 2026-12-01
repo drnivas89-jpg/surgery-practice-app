@@ -926,7 +926,7 @@ export default function Hospitals() {
                 <input id="entry-fees-rec" name="feesReceived" type="number" step="0.01" value={eFeesRec} onChange={(e) => setEFeesRec(e.target.value)} className="form-input" placeholder="0" />
               </div>
             </div>
-            <ProcedureCountsInput idPrefix="entry" value={eProcs} onChange={setEProcs} />
+            <ProcedureCountsInput idPrefix="entry" value={eProcs} onChange={setEProcs} hospitalId={eHospital} date={eDate} />
             <div>
               <label htmlFor="entry-notes" className="block text-sm font-medium text-slate-600 mb-1.5">Notes</label>
               <input id="entry-notes" name="notes" type="text" value={eNotes} onChange={(e) => setENotes(e.target.value)} className="form-input" placeholder="Optional..." />

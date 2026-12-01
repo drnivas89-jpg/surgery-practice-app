@@ -112,7 +112,7 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
               <input type="number" step="0.01" value={feesRec} onChange={(e) => setFeesRec(e.target.value)} className="form-input" placeholder="0" />
             </div>
           </div>
-          <ProcedureCountsInput idPrefix="edit-day" value={procs} onChange={setProcs} />
+          <ProcedureCountsInput idPrefix="edit-day" value={procs} onChange={setProcs} hospitalId={hospitalId} date={date} />
           <p className="text-xs text-slate-400">IP count isn't editable here — it's derived from individually tracked IP patient records (see Patient Details).</p>
 
           <div className="pt-3 border-t border-slate-100">

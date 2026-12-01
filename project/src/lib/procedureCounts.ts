@@ -81,3 +81,32 @@ export const friendlyCountError = (message: string) =>
   message.includes('procedures_')
     ? 'Procedure numbers need the latest database update (20261127 migration). Clear the procedure numbers or run the update.'
     : message;
+
+// ---------- Case entries + extra procedures (counted once) ----------
+
+export type ProcedureCategoryName = 'Major' | 'Minor' | 'Bedside' | 'Endoscopy' | 'Others';
+const KEY_CATEGORY: Record<ProcedureCountKey, ProcedureCategoryName> = {
+  procedures_major: 'Major', procedures_minor: 'Minor', procedures_bedside: 'Bedside', procedures_endoscopy: 'Endoscopy',
+};
+
+/**
+ * A day's procedures: surgical case entries (each counted once, by its
+ * category) plus the extra procedures typed in the daily entry for work that
+ * wasn't entered as a separate case. Nothing is copied between the two, so a
+ * case edited or deleted later is never double-counted.
+ */
+export function combineProcedures(caseCategories: Partial<Record<ProcedureCategoryName, number>>, entry: ProcedureCountRow | null | undefined) {
+  const byCategory: Record<ProcedureCategoryName, number> = { Major: 0, Minor: 0, Bedside: 0, Endoscopy: 0, Others: 0 };
+  let fromCases = 0;
+  for (const [k, v] of Object.entries(caseCategories)) { byCategory[k as ProcedureCategoryName] += v || 0; fromCases += v || 0; }
+  for (const { key } of PROCEDURE_COUNT_FIELDS) byCategory[KEY_CATEGORY[key]] += entry?.[key] || 0;
+  const total = Object.values(byCategory).reduce((s, v) => s + v, 0);
+  return { byCategory, fromCases, extra: total - fromCases, total };
+}
+
+/** "4 (Major 2, Minor 2) · 2 from cases" for tables; '' when none. */
+export function combinedSummary(c: ReturnType<typeof combineProcedures>): string {
+  if (!c.total) return '';
+  const parts = (Object.entries(c.byCategory) as [ProcedureCategoryName, number][]).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`);
+  return `${c.total} (${parts.join(', ')})${c.fromCases ? ` · ${c.fromCases} from case${c.fromCases === 1 ? '' : 's'}` : ''}`;
+}

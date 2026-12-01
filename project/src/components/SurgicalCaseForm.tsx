@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { Hospital, Patient, ProcedureCategory, Surgery, FollowUp } from '@/lib/types';
-import { generateUniquePatientId, uploadImage, getImageUrl, todayLocalDateStr, isHpeAwaiting } from '@/lib/helpers';
+import { generateUniquePatientId, uploadImage, getImageUrl, todayLocalDateStr, isHpeAwaiting, ensurePresentAttendance } from '@/lib/helpers';
+import { addPhotos } from '@/lib/casePhotos';
 import { ArrowLeft, Save, AlertCircle, Phone, ImagePlus, X, FlaskConical, FileText, UserRound, Activity } from 'lucide-react';
 
 const CASE_CATEGORIES: { value: ProcedureCategory; label: string; hint: string; active: string }[] = [
@@ -139,7 +140,9 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
 
     setSaving(true);
     try {
-      const imagePaths = [...existingImages, ...(await uploadAll(newImages, 'surgery'))];
+      // New photos are NOT attached directly: they go to Case Photos for the
+      // "remove patient details" review; approved copies are added to this case.
+      const imagePaths = [...existingImages];
       const hpeImagePaths = hpeStatus === 'received' ? [...existingHpeImages, ...(await uploadAll(newHpeImages, 'followup'))] : [];
 
       const patientPayload = {
@@ -179,7 +182,7 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
         role,
         image_paths: imagePaths,
       };
-      const surgeryId = existingSurgery?.id ?? createdSurgeryId;
+      let surgeryId = existingSurgery?.id ?? createdSurgeryId;
       if (surgeryId) {
         const { error: err } = await supabase.from('surgeries').update(surgeryPayload).eq('id', surgeryId);
         if (err) throw err;
@@ -191,6 +194,17 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
           .single();
         if (err || !data) throw err || new Error('Failed to save surgery details.');
         setCreatedSurgeryId(data.id);
+        surgeryId = data.id;
+      }
+
+      // Present at this hospital on the surgery date (an existing attendance entry is kept as it is).
+      await ensurePresentAttendance(user.id, hospitalId, surgeryDate);
+
+      // Photos → Case Photos, already linked to this case, waiting for review.
+      if (newImages.length && surgeryId) {
+        const r = await addPhotos(user.id, newImages, { source: 'upload', surgeryId });
+        if (r.error && r.error !== 'offline' && !/fetch|network/i.test(r.error)) throw new Error(`Case saved, but sending photos to Case Photos failed: ${r.error}`);
+        setNewImages([]);
       }
 
       if (hpeEnabled) {
@@ -330,6 +344,10 @@ export default function SurgicalCaseForm({ hospitals, editPatient, defaultHospit
             urls={imageUrls}
             hint="Pre-op, intra-op, specimen and post-op photos"
           />
+          <p className="text-xs text-slate-500 mt-2">
+            New photos go to <strong>Case Photos → Pending review</strong>, already linked to this case. After you remove patient details and approve them,
+            they appear here and are copied to your cloud storage.
+          </p>
         </Section>
 
         <Section icon={FileText} title="Operative Notes">

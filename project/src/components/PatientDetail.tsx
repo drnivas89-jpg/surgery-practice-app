@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { moveToBin, binParts } from '@/lib/recycleBin';
+import { addPhotos } from '@/lib/casePhotos';
 import { useAuth } from '@/lib/auth';
 import { Patient, Surgery, FollowUp, FollowUpVisit, Payment, SurgeryType, Investigation, Vitals, ProcedureCategory } from '@/lib/types';
 import { formatDate, formatCurrency, uploadImage, getImageUrl, ensurePresentAttendance, todayLocalDateStr, isSurgicalCase } from '@/lib/helpers';
@@ -225,11 +226,9 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   const handleSaveSurgery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    // New clinical photos go to Case Photos for the "remove patient details"
+    // review (linked to this surgery); approved copies are added to it.
     const imagePaths = [...existingSurgeryImages];
-    for (const file of surgeryImages) {
-      const path = await uploadImage(file, user.id, 'surgery');
-      if (path) imagePaths.push(path);
-    }
     const consentPaths = [...existingConsentImages];
     for (const file of consentImages) {
       const path = await uploadImage(file, user.id, 'consent');
@@ -243,14 +242,20 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
       consent_image_paths: consentPaths,
       ...(clavien || hasClavienCol ? { clavien_dindo: clavien || null } : {}),
     };
-    const { error } = editingSurgeryId
-      ? await supabase.from('surgeries').update(payload).eq('id', editingSurgeryId)
-      : await supabase.from('surgeries').insert({ ...payload, patient_id: patientId });
+    const { data: saved, error } = editingSurgeryId
+      ? await supabase.from('surgeries').update(payload).eq('id', editingSurgeryId).select('id').maybeSingle()
+      : await supabase.from('surgeries').insert({ ...payload, patient_id: patientId }).select('id').single();
     if (error) {
       alert(error.message.includes('clavien_dindo')
         ? 'Complication grade needs the latest database update. Ask for the 20261118 migration to be run, or clear the grade and save again.'
         : error.message);
       return;
+    }
+    const surgeryId = editingSurgeryId || saved?.id;
+    if (surgeryImages.length && surgeryId) {
+      const r = await addPhotos(user.id, surgeryImages, { source: 'upload', surgeryId });
+      if (r.error && r.error !== 'offline' && !/fetch|network/i.test(r.error)) alert(`Surgery saved, but sending photos to Case Photos failed: ${r.error}`);
+      else alert(`${surgeryImages.length} photo${surgeryImages.length === 1 ? '' : 's'} sent to Case Photos → Pending review. They are added here after you approve them.`);
     }
     if (!editingSurgeryId) await markPresentFor(surgeryDate);
     setShowSurgeryForm(false);
