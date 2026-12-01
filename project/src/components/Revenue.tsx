@@ -7,7 +7,7 @@ import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
 import FinancialYearSummary from './FinancialYearSummary';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import { emptyProcedureCounts, procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError, procedureSummary } from '@/lib/procedureCounts';
-import { IndianRupee, TrendingUp, Building2, Calendar, Plus, X, Trash2, Pencil, Activity, Receipt } from 'lucide-react';
+import { IndianRupee, Building2, Calendar, Plus, X, Trash2, Pencil, Activity, Receipt } from 'lucide-react';
 
 export default function Revenue() {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
@@ -347,24 +347,14 @@ export default function Revenue() {
         </select>
       </div>
 
-      {/* Summary — monthly tally: pending and excess kept separate */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="card p-5">
-          <div className="w-10 h-10 bg-rose-100 rounded-xl flex items-center justify-center mb-3">
-            <Calendar className="w-5 h-5 text-rose-600" />
-          </div>
-          <p className={`text-2xl font-bold tabular-nums ${totals.pending > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(totals.pending)}</p>
-          <p className="text-sm text-slate-500">Pending</p>
-          <p className="text-xs text-slate-400 mt-1">Sum of each month's unpaid balance</p>
+      {/* Summary — monthly tally (pending only; overpayments appear in the Financial Year Excel) */}
+      <div className="card p-5">
+        <div className="w-10 h-10 bg-rose-100 rounded-xl flex items-center justify-center mb-3">
+          <Calendar className="w-5 h-5 text-rose-600" />
         </div>
-        <div className="card p-5">
-          <div className="w-10 h-10 bg-emerald-100 rounded-xl flex items-center justify-center mb-3">
-            <TrendingUp className="w-5 h-5 text-emerald-600" />
-          </div>
-          <p className={`text-2xl font-bold tabular-nums ${totals.excess > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>{formatCurrency(totals.excess)}</p>
-          <p className="text-sm text-slate-500">Excess paid</p>
-          <p className="text-xs text-slate-400 mt-1">Sum of each month's overpayment</p>
-        </div>
+        <p className={`text-2xl font-bold tabular-nums ${totals.pending > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(totals.pending)}</p>
+        <p className="text-sm text-slate-500">Pending</p>
+        <p className="text-xs text-slate-400 mt-1">Each month's unpaid balance, added up. Extra paid in one month is not set against another month's balance.</p>
       </div>
 
       {/* Monthly tally */}
@@ -385,7 +375,6 @@ export default function Revenue() {
                   <th className="px-3 py-2 font-medium text-right">Billed</th>
                   <th className="px-3 py-2 font-medium text-right">Received</th>
                   <th className="px-3 py-2 font-medium text-right">Pending</th>
-                  <th className="px-3 py-2 font-medium text-right">Excess</th>
                 </tr>
               </thead>
               <tbody>
@@ -396,7 +385,6 @@ export default function Revenue() {
                     <td className="px-3 py-2.5 text-right text-slate-600 tabular-nums">{formatCurrency(t.generated)}</td>
                     <td className="px-3 py-2.5 text-right text-slate-600 tabular-nums">{formatCurrency(t.received)}</td>
                     <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${t.pending > 0 ? 'text-rose-600' : 'text-slate-300'}`}>{t.pending > 0 ? formatCurrency(t.pending) : '—'}</td>
-                    <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${t.excess > 0 ? 'text-emerald-700' : 'text-slate-300'}`}>{t.excess > 0 ? formatCurrency(t.excess) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -446,10 +434,9 @@ export default function Revenue() {
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  {(hr.pending > 0 || hr.excess > 0) && (
+                  {hr.pending > 0 && (
                     <p className="text-xs mt-1.5 flex gap-3">
                       {hr.pending > 0 && <span className="text-rose-600 font-medium">Pending: {formatCurrency(hr.pending)}</span>}
-                      {hr.excess > 0 && <span className="text-emerald-700 font-medium">Excess paid: {formatCurrency(hr.excess)}</span>}
                     </p>
                   )}
                 </div>

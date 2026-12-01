@@ -64,8 +64,9 @@ export default function FinancialYearSummary({ tally, hospitalName }: Props) {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        {([['Generated', fy.totals.generated, 'text-slate-800'], ['Received', fy.totals.received, 'text-emerald-700'], ['Pending', fy.totals.pending, 'text-rose-600'], ['Excess', fy.totals.excess, 'text-sky-700']] as const).map(([label, v, cls]) => (
+      {/* Excess is left out on screen; the "Excel for CA" download still includes it. */}
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        {([['Generated', fy.totals.generated, 'text-slate-800'], ['Received', fy.totals.received, 'text-emerald-700'], ['Pending', fy.totals.pending, 'text-rose-600']] as const).map(([label, v, cls]) => (
           <div key={label} className="rounded-xl bg-slate-50 p-3">
             <p className={`text-lg font-bold ${cls}`}>{formatCurrency(v)}</p>
             <p className="text-[11px] text-slate-500 uppercase">{label}</p>

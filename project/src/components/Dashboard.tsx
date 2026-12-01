@@ -52,6 +52,8 @@ const ALERT_ICON: Record<DashboardAlert['kind'], typeof Zap> = {
   backup: DatabaseBackup,
 };
 
+const CLASS_WINDOW_DAYS = 30;
+
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -144,8 +146,12 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     pending: acc.pending + hs.overallPending, excess: acc.excess + hs.overallExcess,
   }), { pending: 0, excess: 0 });
 
-  // COL: all hospitals, all-time balance; used and wasted are per calendar year.
-  const col = useMemo(() => getColSummary(attendance, undefined, { context: colContext, asOf: todayStr }), [attendance, colContext, todayStr]);
+  // COL: government hospitals only (private hospitals don't earn COL);
+  // all-time balance, with used and wasted shown per calendar year.
+  const col = useMemo(
+    () => getColSummary(attendance.filter((a) => colContext.governmentHospitalIds.has(a.hospital_id)), undefined, { context: colContext, asOf: todayStr }),
+    [attendance, colContext, todayStr],
+  );
   const colItems = useMemo<Record<ColDetailKind, ColDetailItem[]>>(() => {
     const creditByKey = new Map<string, ColCreditDate>(col.creditDates.map((c) => [`${c.hospitalId}::${c.date}`, c]));
     const inYear = (d: string) => d.startsWith(String(colYear));
@@ -188,22 +194,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     else if (a.kind === 'hpe_awaiting' || a.kind === 'grade_due') onNavigate('patients');
     else if (a.kind === 'photos_pending') onNavigate('photos');
     else if (a.kind === 'backup') setShowBackup(true);
-    else document.getElementById('followups')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else onNavigate('patients');
   };
 
-  const upcomingFollowUps = patients
-    .filter((p) => !!p.follow_up_date)
-    .map((p) => ({ patient: p, daysLeft: daysUntil(p.follow_up_date) }))
-    .sort((a, b) => {
-      if (a.daysLeft === null) return 1;
-      if (b.daysLeft === null) return -1;
-      return a.daysLeft - b.daysLeft;
-    });
-
+  // Classes in the next 30 days; the card shows the next 5.
   const upcomingClasses = classes
     .filter((c) => !!c.class_date)
     .map((c) => ({ cls: c, daysLeft: daysUntil(c.class_date) }))
-    .filter(({ daysLeft }) => daysLeft !== null && daysLeft >= 0 && daysLeft <= 3)
+    .filter(({ daysLeft }) => daysLeft !== null && daysLeft >= 0 && daysLeft <= CLASS_WINDOW_DAYS)
     .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
 
   if (loading) {
@@ -322,15 +320,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         </SummaryCard>
 
         <SummaryCard icon={IndianRupee} tone="bg-emerald-100 text-emerald-600" title="Fees" onClick={() => onNavigate('revenue')}>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg bg-rose-50 p-2.5">
-              <p className={`text-lg font-bold tabular-nums ${globalFees.pending > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(globalFees.pending)}</p>
-              <p className="text-[11px] text-slate-500">Pending</p>
-            </div>
-            <div className="rounded-lg bg-emerald-50 p-2.5">
-              <p className={`text-lg font-bold tabular-nums ${globalFees.excess > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>{formatCurrency(globalFees.excess)}</p>
-              <p className="text-[11px] text-slate-500">Excess paid</p>
-            </div>
+          <div className="rounded-lg bg-rose-50 p-2.5">
+            <p className={`text-lg font-bold tabular-nums ${globalFees.pending > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{formatCurrency(globalFees.pending)}</p>
+            <p className="text-[11px] text-slate-500">Pending</p>
           </div>
           <p className="text-[11px] text-slate-400 mt-2">Tallied month by month</p>
         </SummaryCard>
@@ -344,47 +336,16 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        <div id="followups" className="card p-5 lg:col-span-3 scroll-mt-20">
-          <div className="flex items-center gap-2 mb-4"><Calendar className="w-4 h-4 text-violet-500" /><h2 className="font-semibold text-slate-800">Upcoming Follow-ups</h2></div>
-          {upcomingFollowUps.length === 0 ? (
-            <p className="text-sm text-slate-400 py-6 text-center">No follow-up visits scheduled.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {upcomingFollowUps.slice(0, 8).map(({ patient, daysLeft }) => {
-                const overdue = daysLeft !== null && daysLeft < 0;
-                const soon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 7;
-                return (
-                  <div key={patient.id} className="flex items-center gap-3 py-2.5">
-                    <div className="w-9 h-9 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center text-sm font-bold flex-shrink-0">
-                      {patient.patient_name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-slate-700 truncate">{patient.patient_name}</p>
-                      <p className="text-xs text-slate-400 truncate">{patient.hospital?.name || '—'} · {formatDate(patient.follow_up_date)}{patient.diagnosis ? ` · ${patient.diagnosis}` : ''}</p>
-                    </div>
-                    {daysLeft !== null && (
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${overdue ? 'bg-rose-100 text-rose-700' : soon ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
-                        {overdue ? `${Math.abs(daysLeft)}d overdue` : daysLeft === 0 ? 'Today' : `in ${daysLeft}d`}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="card p-5 lg:col-span-2">
+        <div className="card p-5">
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2"><GraduationCap className="w-4 h-4 text-violet-500" /><h2 className="font-semibold text-slate-800">Classes · next 3 days</h2></div>
+            <div className="flex items-center gap-2"><GraduationCap className="w-4 h-4 text-violet-500" /><h2 className="font-semibold text-slate-800">Classes · next 30 days</h2>{upcomingClasses.length > 0 && <span className="text-xs text-slate-400">{upcomingClasses.length} scheduled</span>}</div>
             <button onClick={() => onNavigate('hospitals')} className="text-xs font-semibold text-violet-600 hover:text-violet-700">View all →</button>
           </div>
           {upcomingClasses.length === 0 ? (
-            <p className="text-sm text-slate-400 py-6 text-center">Nothing scheduled.</p>
+            <p className="text-sm text-slate-400 py-6 text-center">Nothing scheduled in the next 30 days.</p>
           ) : (
             <div className="space-y-2">
-              {upcomingClasses.map(({ cls, daysLeft }) => (
+              {upcomingClasses.slice(0, 5).map(({ cls, daysLeft }) => (
                 <div key={cls.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-700 truncate">{cls.topic || cls.class_type || 'Untitled session'}</p>
@@ -400,7 +361,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             </div>
           )}
         </div>
-      </div>
+
 
       {showQuickLog && user && (
         <QuickLogModal
