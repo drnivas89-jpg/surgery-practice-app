@@ -4,7 +4,7 @@ import { Attendance, Hospital } from '@/lib/types';
 import { todayLocalDateStr } from '@/lib/helpers';
 import { ColContext } from '@/lib/holidays';
 import { getColSummary, redeemableOn } from '@/lib/col';
-import { AttendanceChoiceState, attendanceToChoiceState, buildAttendanceFields, validateAttendanceChoice } from '@/lib/attendance';
+import { AttendanceChoiceState, attendanceToChoiceState, buildAttendanceFields, syncAutoPdo, validateAttendanceChoice } from '@/lib/attendance';
 import AttendanceStatusPicker from './AttendanceStatusPicker';
 import { X, Zap, AlertCircle } from 'lucide-react';
 import ProcedureCountsInput from './ProcedureCountsInput';
@@ -57,16 +57,18 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
   }, [hospitalId, date, attendance]);
 
   const colSummary = useMemo(() => getColSummary(attendance, hospitalId, { context: colContext, asOf: date }), [attendance, hospitalId, colContext, date]);
-  const holidayName = colContext.governmentHospitalIds.has(hospitalId) ? colContext.holidayNameOn(date) : null;
+  const isGov = colContext.governmentHospitalIds.has(hospitalId);
+  const holidayName = isGov ? colContext.holidayNameOn(date) : null;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const invalid = validateAttendanceChoice(attState) || validateProcedureCounts(procs);
+    const invalid = validateAttendanceChoice(attState, isGov) || validateProcedureCounts(procs);
     if (invalid) { setError(invalid); return; }
     setSaving(true);
+    const fields = buildAttendanceFields(attState);
     const { error: attErr } = await supabase.from('attendance').upsert(
-      { user_id: userId, hospital_id: hospitalId, attendance_date: date, ...buildAttendanceFields(attState), notes: existingAtt?.notes || '' },
+      { user_id: userId, hospital_id: hospitalId, attendance_date: date, ...fields, notes: existingAtt?.notes || '' },
       { onConflict: 'user_id,hospital_id,attendance_date' }
     );
     if (attErr) {
@@ -74,6 +76,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
       setError(attErr.code === '23505' ? 'That COL credit is already used by another leave.' : attErr.message);
       return;
     }
+    await syncAutoPdo(userId, hospitalId, date, fields, isGov);
     const hasNumbers = [op, opinion, feesGen, feesRec, procs.total].some((v) => v.trim() !== '') || notes.trim() !== '';
     if (hasNumbers) {
       const { error: entryErr } = await supabase.from('monthly_entries').upsert({
@@ -122,7 +125,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
         </div>
         {existingAtt && <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">Already logged for this day — saving updates it.</p>}
 
-        <AttendanceStatusPicker value={attState} onChange={setAttState} colAvailableDates={redeemableOn(colSummary, date)} holidayName={holidayName} size="compact" />
+        <AttendanceStatusPicker value={attState} onChange={setAttState} colAvailableDates={redeemableOn(colSummary, date)} holidayName={holidayName} isGovernment={isGov} size="compact" />
 
         {attState.choice === 'duty' && (
           <div className="grid grid-cols-2 gap-3">

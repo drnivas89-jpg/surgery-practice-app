@@ -4,7 +4,7 @@ import { Attendance, MonthlyEntry } from '@/lib/types';
 import { formatDate } from '@/lib/helpers';
 import { getColSummary, redeemableOn } from '@/lib/col';
 import { ColContext } from '@/lib/holidays';
-import { AttendanceChoiceState, attendanceToChoiceState, validateAttendanceChoice, buildAttendanceFields } from '@/lib/attendance';
+import { AttendanceChoiceState, attendanceToChoiceState, validateAttendanceChoice, buildAttendanceFields, syncAutoPdo } from '@/lib/attendance';
 import AttendanceStatusPicker from './AttendanceStatusPicker';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import { procedureCountsFromEntry, procedureCountsPayload, validateProcedureCounts, entryHasCountColumns, friendlyCountError } from '@/lib/procedureCounts';
@@ -39,7 +39,8 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
   const [error, setError] = useState<string | null>(null);
 
   const colSummary = useMemo(() => getColSummary(attendance, hospitalId, { context: colContext, asOf: date }), [attendance, hospitalId, colContext, date]);
-  const holidayName = colContext.governmentHospitalIds.has(hospitalId) ? colContext.holidayNameOn(date) : null;
+  const isGov = colContext.governmentHospitalIds.has(hospitalId);
+  const holidayName = isGov ? colContext.holidayNameOn(date) : null;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,19 +65,22 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
     if (entryError) { setError(friendlyCountError(entryError.message)); setSaving(false); return; }
 
     if (recordAttendance) {
-      const validationError = validateAttendanceChoice(attState);
+      const validationError = validateAttendanceChoice(attState, isGov);
       if (validationError) { setError(validationError); setSaving(false); return; }
+      const fields = buildAttendanceFields(attState);
       const attPayload = {
         user_id: userId,
         hospital_id: hospitalId,
         attendance_date: date,
-        ...buildAttendanceFields(attState),
+        ...fields,
         notes: existingAttendance?.notes || '',
       };
       const { error: attError } = await supabase.from('attendance').upsert(attPayload, { onConflict: 'user_id,hospital_id,attendance_date' });
       if (attError) { setError(attError.message); setSaving(false); return; }
+      await syncAutoPdo(userId, hospitalId, date, fields, isGov);
     } else if (existingAttendance) {
       await supabase.from('attendance').delete().eq('id', existingAttendance.id);
+      await syncAutoPdo(userId, hospitalId, date, { status: 'leave', duty_type: null }, isGov);
     }
 
     setSaving(false);
@@ -121,7 +125,7 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
               <span className="text-sm font-medium text-slate-600">Record attendance for this date</span>
             </label>
             {recordAttendance && (
-              <AttendanceStatusPicker value={attState} onChange={setAttState} colAvailableDates={redeemableOn(colSummary, date)} holidayName={holidayName} size="compact" />
+              <AttendanceStatusPicker value={attState} onChange={setAttState} colAvailableDates={redeemableOn(colSummary, date)} holidayName={holidayName} isGovernment={isGov} size="compact" />
             )}
           </div>
 

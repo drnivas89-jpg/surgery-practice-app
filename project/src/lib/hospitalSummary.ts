@@ -1,7 +1,7 @@
 import { Attendance, Hospital, MonthlyEntry, Patient, Payment, RevenueTransaction, Surgery } from './types';
 import { getColSummary } from './col';
 import { ColContext, EMPTY_COL_CONTEXT } from './holidays';
-import { dutyKindOf, DUTY_KIND_OPTIONS } from './attendance';
+import { dutyKindOf, dutyLabel, is24HourDuty } from './attendance';
 import { buildMonthlyFeeTally, sumFeeTally } from './fees';
 import { combinedSummary, combineProcedures } from './procedureCounts';
 
@@ -51,14 +51,11 @@ export function classifyLeave(a: Attendance): keyof LeaveBreakdown {
   return 'other';
 }
 
-// Date-wise log label: 'Duty' (regular), '24 Hrs Duty', 'Extra Duty',
-// 'COL Duty', or 'Leave (<type>)'.
+// Date-wise log label: 'Duty' (regular), '24-hour duty', '24-hour duty + COL',
+// 'Extra duty', 'COL duty', or 'Leave (<type>)'.
 export function attendanceLabel(a: Attendance): string {
-  const kind = dutyKindOf(a);
-  if (!kind) return `Leave (${LEAVE_BREAKDOWN_KEYS.find((k) => k.key === classifyLeave(a))?.label || 'Other'})`;
-  if (kind === 'regular') return 'Duty';
-  if (kind === 'col') return 'COL Duty';
-  return DUTY_KIND_OPTIONS.find((o) => o.value === kind)!.label;
+  if (a.status === 'leave') return `Leave (${LEAVE_BREAKDOWN_KEYS.find((k) => k.key === classifyLeave(a))?.label || 'Other'})`;
+  return dutyLabel(a);
 }
 
 export interface DailyRow {
@@ -220,7 +217,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
 
     const hospAtt = rangeAttendance.filter((a) => a.hospital_id === h.id);
     const present = hospAtt.filter((a) => a.status !== 'leave').length;
-    const duties = hospAtt.filter((a) => a.status === 'present' && a.duty_type === 'duty');
+    const duties = hospAtt.filter(is24HourDuty); // incl. 24-hour duty + extra/COL
     const leaves = hospAtt.filter((a) => a.status === 'leave');
     const extraDuties = hospAtt.filter((a) => a.status === 'extra_duty');
 

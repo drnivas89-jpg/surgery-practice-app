@@ -42,7 +42,8 @@ export default function COLDashboard() {
 
   const colContext = useMemo(() => buildColContext(holidays, hospitals), [holidays, hospitals]);
   const hospitalBuckets = useMemo(
-    () => hospitals.map((h) => {
+    // COL exists only at government hospitals.
+    () => hospitals.filter((h) => h.is_government).map((h) => {
       const summary = getColSummary(attendance, h.id, { context: colContext });
       return { hospital: h, balance: summary.available, wasted: summary.wasted, buckets: groupColByYear(summary) };
     }),
@@ -117,10 +118,10 @@ export default function COLDashboard() {
       </div>
 
       {level === 'cards' && (
-        hospitals.length === 0 ? (
+        hospitalBuckets.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
             <Building2 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-slate-500">No hospitals added yet.</p>
+            <p className="text-slate-500">{hospitals.length === 0 ? 'No hospitals added yet.' : 'COL applies to government hospitals only. Mark a hospital as Govt on the Hospitals page to track its COL here.'}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

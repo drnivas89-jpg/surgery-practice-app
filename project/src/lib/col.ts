@@ -57,17 +57,17 @@ export function colExpiryDate(date: string): string {
   return todayLocalDateStr(expiry);
 }
 
-// A row earns a COL credit when it's Duty -> COL, or when it's any kind of
-// duty (not leave) at a government hospital on a government holiday.
+// COL exists only at government hospitals. There, a row earns a credit when
+// it's COL duty, or any kind of duty (not leave) on a government holiday.
+// Private hospitals never earn COL (older private "COL" rows are treated as
+// extra duty; the 20261201 update relabels them).
 function creditFor(a: Attendance, context: ColContext): { source: ColCreditSource; reason: string | null } | null {
-  if (a.status === 'leave') return null;
+  if (a.status === 'leave' || !context.governmentHospitalIds.has(a.hospital_id)) return null;
   if (a.status === 'extra_duty' && (a.extra_duty_type || '').toLowerCase() === 'col') {
     return { source: 'col_duty', reason: a.col_reason || context.holidayNameOn(a.attendance_date) };
   }
-  if (context.governmentHospitalIds.has(a.hospital_id)) {
-    const holiday = context.holidayNameOn(a.attendance_date);
-    if (holiday) return { source: 'holiday', reason: a.col_reason || holiday };
-  }
+  const holiday = context.holidayNameOn(a.attendance_date);
+  if (holiday) return { source: 'holiday', reason: a.col_reason || holiday };
   return null;
 }
 

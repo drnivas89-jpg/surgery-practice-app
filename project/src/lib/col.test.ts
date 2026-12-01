@@ -77,10 +77,51 @@ describe('attendance picker mapping', () => {
   const base = defaultAttendanceChoiceState();
   it('maps duty kinds to the stored shape', () => {
     expect(buildAttendanceFields(base)).toMatchObject({ status: 'present', duty_type: 'normal' });
-    expect(buildAttendanceFields({ ...base, dutyKind: 'col', colReason: ' X ' })).toMatchObject({ status: 'extra_duty', extra_duty_type: 'col', col_reason: 'X' });
-    expect(buildAttendanceFields({ ...base, dutyKind: 'extra', extraDutyDetails: 'COL' }).extra_duty_type).toBe('extra');
+    expect(buildAttendanceFields({ ...base, dutyExtra: 'col', colReason: ' X ' })).toMatchObject({ status: 'extra_duty', extra_duty_type: 'col', col_reason: 'X' });
+    expect(buildAttendanceFields({ ...base, dutyExtra: 'extra', extraDutyDetails: 'COL' }).extra_duty_type).toBe('extra');
   });
   it('keeps legacy extra-duty text as details', () => {
     expect(attendanceToChoiceState(att('x', '2026-01-01', { status: 'extra_duty', extra_duty_type: 'VIP duty' })).extraDutyDetails).toBe('VIP duty');
+  });
+});
+
+describe('COL at government hospitals only, and two-step duty', () => {
+  const ctx = buildColContext([hol('2026-01-26', 'Republic Day')], [{ id: 'gov', is_government: true }, { id: 'pvt', is_government: false }]);
+
+  it('private hospitals never earn COL, even for a COL-marked row or a holiday', () => {
+    const rows: Attendance[] = [
+      att('pvt', '2026-02-02', { status: 'extra_duty', extra_duty_type: 'col', col_reason: 'Old entry' }),
+      att('pvt', '2026-01-26'),
+      att('gov', '2026-02-03', { status: 'extra_duty', extra_duty_type: 'col' }),
+    ];
+    const s = getColSummary(rows, undefined, { context: ctx, asOf: '2026-03-01' });
+    expect(s.creditDates.map((c) => `${c.hospitalId}:${c.date}`)).toEqual(['gov:2026-02-03']);
+  });
+
+  it('a 24-hour duty on a government holiday earns COL and is still a 24-hour duty', async () => {
+    const { buildAttendanceFields, is24HourDuty, dutyLabel } = await import('./attendance');
+    const fields = buildAttendanceFields({ ...defaultAttendanceChoiceState(), dutyBase: 'duty24', dutyExtra: 'col', colReason: 'Republic Day' });
+    expect(fields).toMatchObject({ status: 'extra_duty', duty_type: 'duty', extra_duty_type: 'col' });
+    const row = att('gov', '2026-01-26', fields);
+    expect(is24HourDuty(row)).toBe(true);
+    expect(dutyLabel(row)).toBe('24-hour duty + COL');
+    expect(getColSummary([row], 'gov', { context: ctx, asOf: '2026-02-01' }).creditDates).toHaveLength(1);
+    expect(attendanceToChoiceState(row)).toMatchObject({ dutyBase: 'duty24', dutyExtra: 'col', colReason: 'Republic Day' });
+  });
+
+  it('labels and next-day dates', async () => {
+    const { dutyLabel, nextDay } = await import('./attendance');
+    expect(dutyLabel(att('gov', '2026-01-01', { duty_type: 'normal' }))).toBe('Duty');
+    expect(dutyLabel(att('gov', '2026-01-01', { duty_type: 'duty' }))).toBe('24-hour duty');
+    expect(dutyLabel(att('gov', '2026-01-01', { status: 'extra_duty', duty_type: 'normal', extra_duty_type: 'Camp' }))).toBe('Extra duty');
+    expect(nextDay('2026-12-31')).toBe('2027-01-01');
+    expect(nextDay('2028-02-28')).toBe('2028-02-29');
+  });
+
+  it('refuses COL choices at a private hospital', async () => {
+    const { validateAttendanceChoice } = await import('./attendance');
+    expect(validateAttendanceChoice({ ...defaultAttendanceChoiceState(), dutyExtra: 'col' }, false)).toMatch(/government/);
+    expect(validateAttendanceChoice({ ...defaultAttendanceChoiceState(), choice: 'leave', leaveType: 'col', compensatedWorkingDate: '2026-01-01' }, false)).toMatch(/government/);
+    expect(validateAttendanceChoice({ ...defaultAttendanceChoiceState(), dutyExtra: 'col' }, true)).toBeNull();
   });
 });

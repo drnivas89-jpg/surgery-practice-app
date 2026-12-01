@@ -93,7 +93,7 @@ export default function ColMonthCalendar({ hospitalId, hospitalName, attendance,
     }
 
     const fields = kind === 'credit'
-      ? buildAttendanceFields({ ...defaultAttendanceChoiceState(), choice: 'duty', dutyKind: 'col', colReason: creditReason })
+      ? buildAttendanceFields({ ...defaultAttendanceChoiceState(), choice: 'duty', dutyExtra: 'col', colReason: creditReason })
       : buildAttendanceFields({ ...defaultAttendanceChoiceState(), choice: 'leave', leaveType: 'col', compensatedWorkingDate: redeemChoice });
 
     const payload = { user_id: userId, hospital_id: hospitalId, attendance_date: pickedDate, ...fields, notes: '' };

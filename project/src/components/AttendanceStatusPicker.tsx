@@ -1,4 +1,4 @@
-import { AttendanceChoiceState, DUTY_KIND_OPTIONS, LEAVE_TYPE_OPTIONS } from '@/lib/attendance';
+import { AttendanceChoiceState, DUTY_BASE_OPTIONS, DUTY_EXTRA_OPTIONS, LEAVE_TYPE_OPTIONS } from '@/lib/attendance';
 import { ColCreditDate } from '@/lib/col';
 import { formatDate } from '@/lib/helpers';
 import { Briefcase, Plane, PartyPopper, Info } from 'lucide-react';
@@ -11,13 +11,15 @@ interface Props {
   // Government holiday name when the selected hospital is a government
   // hospital and the date is a holiday — any duty then earns COL.
   holidayName?: string | null;
+  /** COL duty / COL leave are offered only at government hospitals. */
+  isGovernment?: boolean;
   size?: 'full' | 'compact';
 }
 
 // Single shared attendance picker used by every attendance entry point
 // (Hospitals modal, EditDayModal, PresentDutyPrompt). Purely presentational
 // — persistence stays with each caller via buildAttendanceFields.
-export default function AttendanceStatusPicker({ value, onChange, colAvailableDates, holidayName, size = 'full' }: Props) {
+export default function AttendanceStatusPicker({ value, onChange, colAvailableDates, holidayName, isGovernment = false, size = 'full' }: Props) {
   const compact = size === 'compact';
   const set = (patch: Partial<AttendanceChoiceState>) => onChange({ ...value, ...patch });
   const isDuty = value.choice === 'duty';
@@ -59,23 +61,45 @@ export default function AttendanceStatusPicker({ value, onChange, colAvailableDa
 
       {isDuty && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-3">
-          <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wide">Type of duty</span>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            {DUTY_KIND_OPTIONS.map((o) => (
+          <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wide">1 · Type of duty</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DUTY_BASE_OPTIONS.map((o) => (
               <button
                 key={o.value}
                 type="button"
-                onClick={() => set({ dutyKind: o.value })}
-                className={chip(value.dutyKind === o.value, o.value === 'col' ? 'col' : 'duty')}
-                aria-pressed={value.dutyKind === o.value}
+                onClick={() => set({ dutyBase: o.value })}
+                className={chip(value.dutyBase === o.value, 'duty')}
+                aria-pressed={value.dutyBase === o.value}
                 title={o.hint}
               >
                 {o.label}
               </button>
             ))}
           </div>
+          {value.dutyBase === 'duty24' && isGovernment && (
+            <p className="flex items-center gap-1 text-[11px] text-slate-500">
+              <Info className="w-3 h-3" /> The next day is marked PDO automatically (unless you already have an entry for it).
+            </p>
+          )}
 
-          {value.dutyKind === 'duty24' && (
+          <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wide">2 · Also</span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {DUTY_EXTRA_OPTIONS.filter((o) => !o.governmentOnly || isGovernment).map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                onClick={() => set({ dutyExtra: o.value })}
+                className={chip(value.dutyExtra === o.value, o.value === 'col' ? 'col' : 'duty')}
+                aria-pressed={value.dutyExtra === o.value}
+                title={o.hint}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {!isGovernment && <p className="text-[11px] text-slate-400">COL duty is available only at government hospitals.</p>}
+
+          {value.dutyBase === 'duty24' && (
             <input
               type="text"
               aria-label="Type of 24 hour duty"
@@ -85,7 +109,7 @@ export default function AttendanceStatusPicker({ value, onChange, colAvailableDa
               placeholder="Duty details (optional) — e.g. Casualty, ICU cover"
             />
           )}
-          {value.dutyKind === 'extra' && (
+          {value.dutyExtra === 'extra' && (
             <input
               type="text"
               aria-label="Extra duty details"
@@ -95,7 +119,7 @@ export default function AttendanceStatusPicker({ value, onChange, colAvailableDa
               placeholder="Details (optional) — e.g. Camp duty, VIP duty"
             />
           )}
-          {value.dutyKind === 'col' && (
+          {value.dutyExtra === 'col' && isGovernment && (
             <div className="space-y-1.5">
               <input
                 type="text"
@@ -117,7 +141,7 @@ export default function AttendanceStatusPicker({ value, onChange, colAvailableDa
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-3">
           <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wide">Type of leave *</span>
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-            {LEAVE_TYPE_OPTIONS.map((o) => (
+            {LEAVE_TYPE_OPTIONS.filter((o) => !o.governmentOnly || isGovernment).map((o) => (
               <button
                 key={o.value}
                 type="button"

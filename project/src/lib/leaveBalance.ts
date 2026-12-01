@@ -3,12 +3,12 @@ import { supabase } from './supabase';
 import { classifyLeave, LeaveBreakdown } from './hospitalSummary';
 import type { Attendance } from './types';
 
-// Leave types that have a yearly entitlement. Week offs are a roster
+// Leave types that have a yearly entitlement. PDO (the day after a 24-hour
+// duty) never counts against the allowance. Week offs are a roster
 // pattern and COL is its own earned balance, so neither has a quota.
 export const QUOTA_KEYS: { key: keyof LeaveBreakdown; label: string }[] = [
   { key: 'cl', label: 'CL' },
   { key: 'medical', label: 'Medical' },
-  { key: 'pdo', label: 'PDO' },
 ];
 
 export type HospitalQuota = Partial<Record<keyof LeaveBreakdown, number>>;

@@ -73,7 +73,7 @@ export default function LeaveBalance({ hospitalId, attendance, quota, available,
         </button>
       </div>
       {rows.length === 0 ? (
-        <p className="text-xs text-slate-400">Set your yearly CL / Medical / PDO entitlement to track what's left.</p>
+        <p className="text-xs text-slate-400">Set your yearly CL / Medical entitlement to track what's left. PDO doesn't count against it.</p>
       ) : (
         <div className="space-y-1.5">
           {rows.map((r) => {

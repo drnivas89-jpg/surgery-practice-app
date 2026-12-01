@@ -7,7 +7,7 @@ import { formatDate, uploadImage, getImageUrl, ensurePresentAttendance, todayLoc
 import { getColSummary, redeemableOn } from '@/lib/col';
 import { buildColContext, fetchGovHolidays } from '@/lib/holidays';
 import { buildHospitalSummaries, LEAVE_BREAKDOWN_KEYS } from '@/lib/hospitalSummary';
-import { AttendanceChoiceState, defaultAttendanceChoiceState, validateAttendanceChoice, buildAttendanceFields } from '@/lib/attendance';
+import { AttendanceChoiceState, defaultAttendanceChoiceState, validateAttendanceChoice, buildAttendanceFields, syncAutoPdo } from '@/lib/attendance';
 import {
   Building2, Plus, Trash2, X, Calendar, Pencil, Clock, Search,
   UserRound, Stethoscope, ArrowRight, GraduationCap, Upload, Download, ArrowLeft, ChevronLeft, ChevronRight, Award, Landmark, CalendarCheck2,
@@ -235,7 +235,8 @@ export default function Hospitals() {
     e.preventDefault();
     setAttError(null);
     if (!attHospital) { setAttError('Please select a hospital.'); return; }
-    const validationError = validateAttendanceChoice(attState);
+    const attIsGov = colContext.governmentHospitalIds.has(attHospital);
+    const validationError = validateAttendanceChoice(attState, attIsGov);
     if (validationError) { setAttError(validationError); return; }
     if (!user) { setAttError('You must be signed in to add attendance.'); return; }
 
@@ -250,11 +251,12 @@ export default function Hospitals() {
       .maybeSingle();
     if (existing && !confirm('A record already exists for this hospital on this date. Replace it with this entry?')) return;
 
+    const attFields = buildAttendanceFields(attState);
     const payload = {
       user_id: user.id,
       hospital_id: attHospital,
       attendance_date: attDate,
-      ...buildAttendanceFields(attState),
+      ...attFields,
       notes: attNotes,
     };
     const { error } = await supabase.from('attendance').upsert(payload, { onConflict: 'user_id,hospital_id,attendance_date' });
@@ -264,6 +266,7 @@ export default function Hospitals() {
         : error.message);
       return;
     }
+    await syncAutoPdo(user.id, attHospital, attDate, attFields, attIsGov);
     setShowAttendance(false);
     resetAttendanceForm();
     load();
@@ -962,6 +965,7 @@ export default function Hospitals() {
               onChange={setAttState}
               colAvailableDates={redeemableOn(colSummary, attDate)}
               holidayName={attHolidayName}
+              isGovernment={!!attHospital && colContext.governmentHospitalIds.has(attHospital)}
               size="full"
             />
             <div>

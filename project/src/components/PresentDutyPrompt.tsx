@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/lib/auth';
 import { Attendance } from '@/lib/types';
 import { getColSummary, redeemableOn } from '@/lib/col';
 import { ColContext, EMPTY_COL_CONTEXT, fetchColContext } from '@/lib/holidays';
-import { AttendanceChoiceState, defaultAttendanceChoiceState, validateAttendanceChoice, buildAttendanceFields } from '@/lib/attendance';
+import { AttendanceChoiceState, defaultAttendanceChoiceState, validateAttendanceChoice, buildAttendanceFields, syncAutoPdo } from '@/lib/attendance';
 import AttendanceStatusPicker from './AttendanceStatusPicker';
 import { CheckCircle2 } from 'lucide-react';
 
@@ -41,17 +42,21 @@ export default function PresentDutyPrompt({ attendanceId, hospitalId, hospitalNa
 
   const asOf = date || undefined;
   const colSummary = useMemo(() => getColSummary(attendance, hospitalId, { context: colContext, asOf }), [attendance, hospitalId, colContext, asOf]);
-  const holidayName = date && colContext.governmentHospitalIds.has(hospitalId) ? colContext.holidayNameOn(date) : null;
+  const isGov = colContext.governmentHospitalIds.has(hospitalId);
+  const holidayName = date && isGov ? colContext.holidayNameOn(date) : null;
+  const { user } = useAuth();
 
   const save = async () => {
     setError(null);
-    const validationError = validateAttendanceChoice(attState);
+    const validationError = validateAttendanceChoice(attState, isGov);
     if (validationError) { setError(validationError); return; }
     setSaving(true);
+    const fields = buildAttendanceFields(attState);
     const { error: saveError } = await supabase
       .from('attendance')
-      .update(buildAttendanceFields(attState))
+      .update(fields)
       .eq('id', attendanceId);
+    if (!saveError && user && date) await syncAutoPdo(user.id, hospitalId, date, fields, isGov);
     setSaving(false);
     if (saveError) { setError(saveError.message); return; }
     onClose();
@@ -73,6 +78,7 @@ export default function PresentDutyPrompt({ attendanceId, hospitalId, hospitalNa
           onChange={setAttState}
           colAvailableDates={date ? redeemableOn(colSummary, date) : colSummary.availableDates}
           holidayName={holidayName}
+          isGovernment={isGov}
           size="compact"
         />
 
