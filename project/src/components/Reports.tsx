@@ -6,6 +6,7 @@ import { formatCurrency, formatDate, todayLocalDateStr, monthRangeLocal } from '
 import { getColSummary } from '@/lib/col';
 import { buildColContext, fetchGovHolidays } from '@/lib/holidays';
 import { buildHospitalSummaries, HospitalSummary, SURGERY_CATEGORIES, LEAVE_BREAKDOWN_KEYS, LeaveBreakdown } from '@/lib/hospitalSummary';
+import { matchPreset, Preset, presetLabel, presetRange } from '@/lib/periods';
 import HospitalDailyTable from './HospitalDailyTable';
 import EditDayModal from './EditDayModal';
 import { useAuth } from '@/lib/auth';
@@ -185,15 +186,12 @@ export default function Reports() {
   }), { generated: 0, received: 0, pending: 0, excess: 0 });
   const totalSurgeries = activeSummaries.reduce((s, hs) => s + hs.surgeriesCount, 0);
 
-  const setQuickRange = (months: number) => {
-    const end = new Date();
-    const start = new Date();
-    start.setMonth(start.getMonth() - (months - 1));
-    start.setDate(1);
-    setStartDate(todayLocalDateStr(start));
-    setEndDate(todayLocalDateStr(end));
+  const applyPreset = (p: Preset) => {
+    const r = presetRange(p, todayStr);
+    setStartDate(r.start);
+    setEndDate(r.end);
   };
-  const clearFilters = () => { setStartDate(''); setEndDate(''); };
+  const activePreset = matchPreset(startDate, endDate, todayStr);
 
   const rangeLabel = startDate || endDate
     ? `${startDate ? formatDate(startDate) : 'Start'} to ${endDate ? formatDate(endDate) : 'Today'}`
@@ -372,13 +370,19 @@ export default function Reports() {
             <label className="block text-xs font-medium text-slate-500 mb-1">To Date</label>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none" />
           </div>
-          <div className="flex gap-1.5">
-            <button onClick={() => setQuickRange(1)} className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition">This Month</button>
-            <button onClick={() => setQuickRange(3)} className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition">3 Months</button>
-            <button onClick={() => setQuickRange(6)} className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition">6 Months</button>
-            <button onClick={() => setQuickRange(12)} className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition">1 Year</button>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Report period">
+            {(["month", "last6", "year", "fy", "all"] as Preset[]).map((p) => (
+              <button
+                key={p}
+                onClick={() => applyPreset(p)}
+                aria-pressed={activePreset === p}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition ${activePreset === p ? "bg-sky-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+              >
+                {presetLabel(p, todayStr)}
+              </button>
+            ))}
+            {activePreset === null && <span className="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-100 text-sky-700">Custom range</span>}
           </div>
-          <button onClick={clearFilters} className="px-3 py-2 text-xs font-medium rounded-lg text-slate-500 hover:bg-slate-100 transition">All Time</button>
         </div>
       </div>
 
