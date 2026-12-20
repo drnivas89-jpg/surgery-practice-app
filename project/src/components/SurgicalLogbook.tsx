@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import LogbookTargets from './LogbookTargets';
+import ImplantSearch from './ImplantSearch';
 import { useAuth } from '@/lib/auth';
 import { Patient, Hospital, Surgery, ClassEntry, Publication, Investigation, ProcedureCategory } from '@/lib/types';
 import { formatDate, getImageUrl } from '@/lib/helpers';
@@ -685,6 +687,10 @@ export default function SurgicalLogbook() {
           </div>
         </div>
       </div>
+
+      <LogbookTargets surgeries={rows.map((r) => r.surgery)} />
+
+      <ImplantSearch rows={rows} />
 
       {/* Filters */}
       <div className="bg-white rounded-xl border border-slate-200 p-4">

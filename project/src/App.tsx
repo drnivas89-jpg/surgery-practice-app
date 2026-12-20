@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { ClinicalPhotos, isNativeApp, SHARED_EVENT } from '@/lib/native';
+import { ClinicalPhotos, isNativeApp, MONTHLY_SUMMARY_NOTIFICATION_ID, SHARED_EVENT } from '@/lib/native';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import Auth from '@/components/Auth';
 import Layout, { View } from '@/components/Layout';
@@ -21,6 +21,7 @@ const SurgicalLogbook = lazy(() => import('@/components/SurgicalLogbook'));
 const COLDashboard = lazy(() => import('@/components/COLDashboard'));
 const Sharing = lazy(() => import('@/components/Sharing'));
 const Publications = lazy(() => import('@/components/Publications'));
+const PlannedSurgeries = lazy(() => import('@/components/PlannedSurgeries'));
 const AssistantCamera = lazy(() => import('@/components/AssistantCamera'));
 
 const Spinner = () => (
@@ -52,7 +53,8 @@ function AppContent() {
       window.dispatchEvent(new Event(SHARED_EVENT));
     });
     const tap = import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
-      LocalNotifications.addListener('localNotificationActionPerformed', () => setView('photos')));
+      LocalNotifications.addListener('localNotificationActionPerformed', (e) =>
+        setView(e.notification.id === MONTHLY_SUMMARY_NOTIFICATION_ID ? 'dashboard' : 'photos')));
     return () => { handle.then((h) => h.remove()); tap.then((h) => h.remove()).catch(() => {}); };
   }, [session]);
 
@@ -96,6 +98,7 @@ function AppContent() {
         {view === 'sharing' && <Sharing />}
         {view === 'publications' && <Publications />}
         {view === 'photos' && <CasePhotos />}
+        {view === 'planned' && <PlannedSurgeries />}
       </Suspense>
     </Layout>
     </>

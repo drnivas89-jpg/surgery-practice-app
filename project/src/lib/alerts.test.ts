@@ -67,3 +67,19 @@ describe('dashboard alerts', () => {
     expect(failed[0]).toMatchObject({ tone: 'rose', title: 'Automatic backup failed', detail: 'Google Drive: sign in again' });
   });
 });
+
+describe('pre-op checklist alert', () => {
+  it('flags tomorrow’s case with items still needed, not cases with everything done or not needed', async () => {
+    const { buildDashboardAlerts } = await import('./alerts');
+    const { EMPTY_COL_CONTEXT } = await import('./holidays');
+    const base = { today: '2026-12-20', availableCredits: [], patients: [], colContext: EMPTY_COL_CONTEXT, lastBackup: '2026-12-19' };
+    const planned = [
+      { patient_name: 'Ravi', procedure_name: 'Lap chole', planned_date: '2026-12-21', status: 'planned' as const, checklist: { consent: false, blood: true } },
+      { patient_name: 'Sita', procedure_name: 'Hernia', planned_date: '2026-12-21', status: 'planned' as const, checklist: { consent: true } },
+      { patient_name: 'Old', procedure_name: 'X', planned_date: '2026-12-25', status: 'planned' as const, checklist: { consent: false } },
+    ];
+    const a = buildDashboardAlerts({ ...base, planned }).find((x) => x.kind === 'preop_missing');
+    expect(a?.title).toBe('1 planned surgery not ready');
+    expect(a?.detail).toContain('Ravi (tomorrow): consent taken');
+  });
+});

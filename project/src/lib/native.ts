@@ -80,3 +80,26 @@ export async function scheduleReviewReminder(reviewCases: number, inbox: number)
     /* notifications unavailable — the Dashboard alert still shows */
   }
 }
+
+export const MONTHLY_SUMMARY_NOTIFICATION_ID = 7301;
+
+/** Android: a reminder at 9 am on the 1st of next month that last month's summary is ready. */
+export async function scheduleMonthlySummaryReminder() {
+  if (!isNativeApp()) return;
+  try {
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return; // asked for by the Case Photos reminder; never nag here
+    const at = new Date();
+    at.setMonth(at.getMonth() + 1, 1);
+    at.setHours(9, 0, 0, 0);
+    await LocalNotifications.cancel({ notifications: [{ id: MONTHLY_SUMMARY_NOTIFICATION_ID }] });
+    await LocalNotifications.schedule({ notifications: [{
+      id: MONTHLY_SUMMARY_NOTIFICATION_ID, title: 'Monthly summary ready',
+      body: "Last month's cases, OP and revenue — tap to view and send to your WhatsApp.",
+      schedule: { at, allowWhileIdle: true },
+    }] });
+  } catch {
+    /* notifications unavailable — the Dashboard card still shows */
+  }
+}

@@ -1,7 +1,8 @@
 import { ColCreditDate } from './col';
 import { ColContext } from './holidays';
 import { formatDate } from './helpers';
-import { Patient } from './types';
+import { Patient, PlannedSurgery } from './types';
+import { missingPreop } from './planned';
 
 export const COL_EXPIRY_WARNING_DAYS = 30;
 export const HOLIDAY_LOOKAHEAD_DAYS = 7;
@@ -12,7 +13,7 @@ export const BACKUP_REMINDER_DAYS = 30;
 export const GRADE_DUE_DAYS = 30;
 export const GRADE_LOOKBACK_DAYS = 90;
 
-export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'photos_pending' | 'backup';
+export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'photos_pending' | 'backup' | 'preop_missing';
 export type AlertTone = 'rose' | 'amber' | 'sky';
 
 export interface DashboardAlert {
@@ -57,6 +58,8 @@ export interface AlertSources {
   ungraded?: { patientName: string; surgeryDate: string | null }[];
   /** Case photos not yet approved: unassigned (inbox) and assigned cases awaiting review. */
   photosPending?: { inbox: number; reviewCases: number };
+  /** Booked cases (optional pre-op checklist). */
+  planned?: Pick<PlannedSurgery, 'patient_name' | 'procedure_name' | 'planned_date' | 'checklist' | 'status'>[];
   /** yyyy-mm-dd of the last backup taken on this device, or null. */
   lastBackup?: string | null;
   /** Automatic weekly cloud backup on this device (only when a cloud is connected). */
@@ -67,7 +70,7 @@ export const AUTO_BACKUP_WARN_DAYS = 10;
 
 // Computed fresh on every Dashboard load — nothing is stored, so alerts
 // always reflect the current data and disappear once the cause is fixed.
-export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup, autoBackup }: AlertSources): DashboardAlert[] {
+export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup, autoBackup, planned = [] }: AlertSources): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   // COL credits about to be wasted, soonest first.
@@ -158,6 +161,22 @@ export function buildDashboardAlerts({ today, availableCredits, patients, colCon
       tone: 'sky',
       title: `${plural(gradeDue.length, 'case')} due for 30-day outcome`,
       detail: `${shown}${gradeDue.length > 3 ? ` +${gradeDue.length - 3} more` : ''} — record the complication grade (Clavien–Dindo) when you edit the surgery.`,
+    });
+  }
+
+  // Pre-op checklist: cases today or tomorrow with items still needed.
+  const notReady = planned.filter((p) => {
+    if (p.status !== 'planned' || !p.planned_date) return false;
+    const d = daysBetween(today, p.planned_date);
+    return d >= 0 && d <= 1 && missingPreop(p).length > 0;
+  });
+  if (notReady.length > 0) {
+    alerts.push({
+      id: 'preop_missing',
+      kind: 'preop_missing',
+      tone: 'rose',
+      title: `${notReady.length} planned ${notReady.length === 1 ? 'surgery' : 'surgeries'} not ready`,
+      detail: notReady.slice(0, 3).map((p) => `${p.patient_name || p.procedure_name} (${inDays(daysBetween(today, p.planned_date!))}): ${missingPreop(p).map((m) => m.label.toLowerCase()).join(', ')}`).join(' · '),
     });
   }
 

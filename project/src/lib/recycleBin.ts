@@ -7,6 +7,7 @@ export const BIN_RETENTION_DAYS = 30;
 const RESTORE_ORDER = [
   'hospitals', 'patients', 'surgeries', 'follow_ups', 'follow_up_visits', 'investigations', 'vitals',
   'payments', 'monthly_entries', 'revenue_transactions', 'attendance', 'classes', 'gov_holidays', 'note_templates',
+  'expenses', 'tds_entries', 'planned_surgeries',
 ];
 
 type Row = Record<string, unknown>;

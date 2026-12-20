@@ -119,6 +119,10 @@ export interface Surgery {
   topic_tags?: string[];
   operative_findings?: string;
   op_note_path?: string | null;
+  // Optional: absent until the 20261221 migration has been applied.
+  implant_brand?: string | null;
+  implant_size?: string | null;
+  implant_batch?: string | null;
   created_at: string;
 }
 
@@ -287,5 +291,53 @@ export interface Publication {
   platform: string;
   file_path: string | null;
   notes: string;
+  created_at: string;
+}
+
+// ---- Phase 2 (20261221 migration) ----
+
+export const EXPENSE_CATEGORIES = ['Conference', 'CME / course', 'Instruments', 'Travel', 'Indemnity insurance', 'Books / subscriptions', 'Membership', 'Other'] as const;
+
+export interface Expense {
+  id: string;
+  user_id: string;
+  expense_date: string;
+  category: string;
+  description: string;
+  amount: number;
+  hospital_id: string | null;
+  created_at: string;
+}
+
+export interface TdsEntry {
+  id: string;
+  user_id: string;
+  hospital_id: string;
+  entry_date: string;
+  amount: number;
+  notes: string;
+  created_at: string;
+}
+
+export const PREOP_CHECKLIST = [
+  { key: 'investigations', label: 'Investigations done' },
+  { key: 'fitness', label: 'Anaesthesia fitness' },
+  { key: 'consent', label: 'Consent taken' },
+  { key: 'blood', label: 'Blood arranged' },
+] as const;
+export type PreopKey = (typeof PREOP_CHECKLIST)[number]['key'];
+
+export interface PlannedSurgery {
+  id: string;
+  user_id: string;
+  hospital_id: string | null;
+  patient_id: string | null;
+  patient_name: string;
+  procedure_name: string;
+  planned_date: string | null;
+  /** true = done, false = still needed; a missing key = not needed for this case. */
+  checklist: Partial<Record<PreopKey, boolean>>;
+  notes: string;
+  status: 'planned' | 'done' | 'cancelled';
   created_at: string;
 }

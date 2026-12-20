@@ -76,6 +76,11 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   const [surgeryType, setSurgeryType] = useState('');
   const [procedureCategory, setProcedureCategory] = useState<ProcedureCategory | ''>('');
   const [implants, setImplants] = useState('');
+  // Optional implant details for recalls (20261221 migration).
+  const [implantBrand, setImplantBrand] = useState('');
+  const [implantSize, setImplantSize] = useState('');
+  const [implantBatch, setImplantBatch] = useState('');
+  const [hadImplantDetails, setHadImplantDetails] = useState(false);
   const [surgeryRole, setSurgeryRole] = useState<'done_by_me' | 'assisted_by_me'>('done_by_me');
   const [anaesthesia, setAnaesthesia] = useState('');
   const [procNotes, setProcNotes] = useState('');
@@ -217,7 +222,7 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   // --- Surgery handlers ---
   const resetSurgeryForm = () => {
     setEditingSurgeryId(null);
-    setProcName(''); setSurgeryType(''); setProcedureCategory(''); setImplants('');
+    setProcName(''); setSurgeryType(''); setProcedureCategory(''); setImplants(''); setImplantBrand(''); setImplantSize(''); setImplantBatch(''); setHadImplantDetails(false);
     setSurgeryRole('done_by_me'); setAnaesthesia(''); setProcNotes(''); setOutcome(''); setClavien('');
     setWoundInfection(''); setReadmission(''); setStayDays(''); setTopics([]); setOpFindings('');
     setSurgeryDate(''); setSurgeryImages([]); setExistingSurgeryImages([]);
@@ -247,6 +252,8 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
     setSurgeryType(s.surgery_type || '');
     setProcedureCategory(s.procedure_category || '');
     setImplants(s.implants || '');
+    setImplantBrand(s.implant_brand || ''); setImplantSize(s.implant_size || ''); setImplantBatch(s.implant_batch || '');
+    setHadImplantDetails(!!(s.implant_brand || s.implant_size || s.implant_batch));
     setSurgeryRole(s.role === 'assisted_by_me' ? 'assisted_by_me' : 'done_by_me');
     setAnaesthesia(s.anaesthesia_type || '');
     setProcNotes(s.procedure_notes || '');
@@ -283,6 +290,10 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
       surgery_date: surgeryDate || null, image_paths: imagePaths,
       consent_image_paths: consentPaths,
       ...(clavien || hasClavienCol ? { clavien_dindo: clavien || null } : {}),
+      // Sent only when used, so saving works before the 20261221 migration.
+      ...(implantBrand.trim() || implantSize.trim() || implantBatch.trim() || hadImplantDetails ? {
+        implant_brand: implantBrand.trim() || null, implant_size: implantSize.trim() || null, implant_batch: implantBatch.trim() || null,
+      } : {}),
       ...(hasOutcomeCols ? {
         wound_infection: woundInfection === '' ? null : woundInfection === 'yes',
         readmission_30d: readmission === '' ? null : readmission === 'yes',
@@ -790,7 +801,7 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
                     <div><span className="text-slate-400">Date:</span> {formatDate(s.surgery_date)}</div>
                   </div>
                   {s.implants && (
-                    <p className="text-xs text-slate-500 mt-2 flex items-start gap-1.5"><Wrench className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" /> <span><span className="text-slate-400">Implants:</span> {s.implants}</span></p>
+                    <p className="text-xs text-slate-500 mt-2 flex items-start gap-1.5"><Wrench className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" /> <span><span className="text-slate-400">Implants:</span> {s.implants}{[s.implant_brand, s.implant_size, s.implant_batch && `batch ${s.implant_batch}`].filter(Boolean).length ? ` (${[s.implant_brand, s.implant_size, s.implant_batch && `batch ${s.implant_batch}`].filter(Boolean).join(', ')})` : ''}</span></p>
                   )}
                   {s.operative_findings && <p className="text-sm text-slate-600 mt-2 whitespace-pre-wrap"><span className="text-xs text-slate-400">Findings: </span>{s.operative_findings}</p>}
                   {s.procedure_notes && <p className="text-sm text-slate-600 mt-2 whitespace-pre-wrap">{s.procedure_notes}</p>}
@@ -1116,6 +1127,13 @@ ${c}` : c))} />
                 <Wrench className="w-3.5 h-3.5 text-slate-400" /> Implants
               </label>
               <input id="pd-implants" name="implants" type="text" value={implants} onChange={(e) => setImplants(e.target.value)} className="form-input" placeholder="e.g. Mesh, plate & screws, prosthesis..." />
+              {implants.trim() && (
+                <div className="grid grid-cols-3 gap-2 mt-2">
+                  <input aria-label="Implant brand" value={implantBrand} onChange={(e) => setImplantBrand(e.target.value)} className="form-input py-2 text-sm" placeholder="Brand (optional)" />
+                  <input aria-label="Implant size" value={implantSize} onChange={(e) => setImplantSize(e.target.value)} className="form-input py-2 text-sm" placeholder="Size" />
+                  <input aria-label="Implant batch / lot number" value={implantBatch} onChange={(e) => setImplantBatch(e.target.value)} className="form-input py-2 text-sm" placeholder="Batch / lot no." />
+                </div>
+              )}
             </div>
             {hasOutcomeCols && (
               <div>

@@ -52,6 +52,8 @@ export interface UserSettings {
   letterhead?: Letterhead;
   /** Post-operative instructions saved per procedure (lower-case name) for operative notes. */
   postOpTemplates?: Record<string, string>;
+  /** Logbook targets: cases whose procedure name (or category) matches `match`. */
+  logbookTargets?: { match: string; target: number }[];
 }
 
 /**

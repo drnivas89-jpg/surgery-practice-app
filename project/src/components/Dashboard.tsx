@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { Patient, Hospital, Payment, Surgery, MonthlyEntry, Attendance, RevenueTransaction, ClassEntry, GovHoliday } from '@/lib/types';
+import { PlannedSurgery, Patient, Hospital, Payment, Surgery, MonthlyEntry, Attendance, RevenueTransaction, ClassEntry, GovHoliday } from '@/lib/types';
 import { formatDate, formatCurrency, daysUntil, todayLocalDateStr, monthRangeLocal, isHpeAwaiting } from '@/lib/helpers';
 import { lastBackupDate } from '@/lib/backup';
 import { AUTO_BACKUP_EVENT, connectedClouds, readAutoBackup } from '@/lib/autoBackup';
@@ -17,8 +17,10 @@ import { scheduleReviewReminder } from '@/lib/native';
 import { useUserSettings } from '@/lib/leaveBalance';
 import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import DashboardHospitalCards from './DashboardHospitalCards';
+import MonthlySummaryCard from './MonthlySummaryCard';
+import { previousMonth, showMonthlySummary } from '@/lib/monthlySummary';
 import {
-  UserPlus,
+  UserPlus, CalendarClock,
   Calendar, AlertTriangle, Zap, IndianRupee, Users, Activity, GraduationCap, ChevronLeft, ChevronRight, ArrowRight, Plane,
   PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, Camera, PenLine,
 } from 'lucide-react';
@@ -55,6 +57,7 @@ const ALERT_ICON: Record<DashboardAlert['kind'], typeof Zap> = {
   grade_due: ClipboardCheck,
   photos_pending: Camera,
   backup: DatabaseBackup,
+  preop_missing: CalendarClock,
 };
 
 const CLASS_WINDOW_DAYS = 30;
@@ -79,6 +82,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [classes, setClasses] = useState<ClassEntry[]>([]);
   const [holidays, setHolidays] = useState<GovHoliday[]>([]);
+  const [planned, setPlanned] = useState<PlannedSurgery[]>([]);
   const [hpeRecords, setHpeRecords] = useState<{ patient_id: string; findings: string | null; report_image_paths: string[] | null }[]>([]);
   const [showBackup, setShowBackup] = useState(false);
   const [showQuickLog, setShowQuickLog] = useState(false);
@@ -114,6 +118,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         supabase.from('follow_ups').select('patient_id, findings, report_image_paths').eq('type', 'biopsy'),
       ]);
       setHpeRecords(hpe || []);
+      // Works before the 20261221 migration too: an error just means no alert.
+      supabase.from('planned_surgeries').select('*').eq('status', 'planned').then(({ data, error }) => { if (!error) setPlanned((data || []) as PlannedSurgery[]); });
       // Works before the case_photos migration too: an error just means no alert.
       supabase.from('case_photos').select('surgery_id').eq('status', 'pending').then(({ data, error }) => {
         if (error || !data) return;
@@ -143,6 +149,17 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance,
     rangeStart: monthStart, rangeEnd: monthEnd, todayStr, colContext,
   }).filter((hs) => hs.hasActivity);
+
+  // First week of the month: last month's summary (to send to the doctor's own WhatsApp).
+  const lastMonth = previousMonth(todayStr);
+  const lastMonthSummary = useMemo(() => {
+    if (!showMonthlySummary(todayStr)) return null;
+    const [ly, lm] = lastMonth.split('-').map(Number);
+    const { start, end } = monthRangeLocal(ly, lm - 1);
+    return buildHospitalSummaries({ hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance, rangeStart: start, rangeEnd: end, todayStr, colContext })
+      .filter((hs) => hs.hasActivity);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance, todayStr, colContext]);
 
   const yearSummary = useMemo(() => buildHospitalSummaries({
     hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance,
@@ -200,9 +217,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       const ungraded = surgeries.some((s) => 'clavien_dindo' in s)
         ? surgeries.filter((s) => !s.clavien_dindo).map((s) => ({ patientName: patientById.get(s.patient_id)?.patient_name || 'Unknown', surgeryDate: s.surgery_date }))
         : [];
-      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup, autoBackup });
+      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup, autoBackup, planned });
     },
-    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup, autoBackup]
+    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup, autoBackup, planned]
   ).filter((a) => !dismissed.includes(alertKey(a)));
   const dismissAlert = (a: DashboardAlert) => {
     const next = [...dismissed, alertKey(a)];
@@ -215,6 +232,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     else if (a.kind === 'hpe_awaiting' || a.kind === 'grade_due') onNavigate('patients');
     else if (a.kind === 'photos_pending') onNavigate('photos');
     else if (a.kind === 'backup') setShowBackup(true);
+    else if (a.kind === 'preop_missing') onNavigate('planned');
     else onNavigate('patients');
   };
 
@@ -357,6 +375,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           <p className="text-[11px] text-slate-400 mt-2">Tallied month by month</p>
         </SummaryCard>
       </div>
+
+      {lastMonthSummary && lastMonthSummary.length > 0 && (
+        <MonthlySummaryCard
+          month={lastMonth}
+          monthLabel={new Date(`${lastMonth}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
+          rows={lastMonthSummary}
+        />
+      )}
 
       <DashboardHospitalCards
         month={hospitalSummary}

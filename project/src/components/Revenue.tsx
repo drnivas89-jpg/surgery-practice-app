@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { moveToBin, binParts } from '@/lib/recycleBin';
-import { Attendance, Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/lib/types';
+import { Expense, TdsEntry, Attendance, Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/lib/types';
 import SalaryTable from './SalaryTable';
-import { payFlags } from '@/lib/salary';
+import ExpensesPanel from './ExpensesPanel';
+import IncomeStatementPanel from './IncomeStatementPanel';
+import { payFlags, salaryByMonth } from '@/lib/salary';
 import { ColContext, EMPTY_COL_CONTEXT, fetchColContext } from '@/lib/holidays';
 import { formatCurrency, formatDate, todayLocalDateStr } from '@/lib/helpers';
 import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
@@ -21,6 +23,9 @@ export default function Revenue() {
   const [monthlyEntries, setMonthlyEntries] = useState<MonthlyEntry[]>([]);
   const [revenueTransactions, setRevenueTransactions] = useState<RevenueTransaction[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [tds, setTds] = useState<TdsEntry[]>([]);
+  const [phase2Ready, setPhase2Ready] = useState(true);
   const [colContext, setColContext] = useState<ColContext>(EMPTY_COL_CONTEXT);
   const [loading, setLoading] = useState(true);
   const [selectedHospital, setSelectedHospital] = useState<string>('all');
@@ -73,6 +78,14 @@ export default function Revenue() {
       supabase.from('attendance').select('*').gte('attendance_date', `${new Date().getFullYear() - 2}-01-01`),
     ]);
     setAttendance(att || []);
+    // Works before the 20261221 migration: the tables are simply missing.
+    const [{ data: ex, error: exErr }, { data: td }] = await Promise.all([
+      supabase.from('expenses').select('*').order('expense_date', { ascending: false }),
+      supabase.from('tds_entries').select('*').order('entry_date', { ascending: false }),
+    ]);
+    setPhase2Ready(!exErr);
+    setExpenses(ex || []);
+    setTds(td || []);
     fetchColContext(h || []).then(setColContext).catch(() => {});
     setHospitals(h || []);
     setPatients(p || []);
@@ -420,6 +433,13 @@ export default function Revenue() {
       </div>
 
       <SalaryTable hospitals={hospitals} attendance={attendance} holidayNameOn={colContext.holidayNameOn} selectedHospital={selectedHospital} selectedMonth={selectedMonth} />
+
+      <ExpensesPanel expenses={expenses} hospitals={hospitals} available={phase2Ready} selectedMonth={selectedMonth} onChanged={load} />
+
+      <IncomeStatementPanel
+        hospitals={hospitals} feeTally={feeTally} expenses={expenses} tds={tds} available={phase2Ready} onChanged={load}
+        salaries={salaryByMonth(hospitals, attendance, `${new Date().getFullYear() - 2}-04`, todayLocalDateStr().substring(0, 7), colContext.holidayNameOn)}
+      />
 
       <FinancialYearSummary tally={selectedHospital === 'all' ? feeTally : feeTally.filter((t) => t.hospitalId === selectedHospital)} hospitalName={hospitalName} />
 
