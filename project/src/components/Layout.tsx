@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone, Camera, CalendarClock, Mic, Sparkles, Languages } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone, Camera, CalendarClock, Mic, Sparkles, Languages, UploadCloud } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
 import { useOnline } from '@/lib/offline';
 import RecycleBinModal from './RecycleBinModal';
@@ -11,6 +11,7 @@ import { setLang, useT } from '@/lib/i18n';
 import AssistantSheet from './AssistantSheet';
 import AiSettingsModal from './AiSettingsModal';
 import UndoToast from './UndoToast';
+import { useOfflineWrites } from '@/lib/offlineSync';
 import { OPEN_ASSISTANT_EVENT } from '@/lib/navigation';
 
 export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos' | 'planned';
@@ -171,6 +172,7 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
   const [showAssistant, setShowAssistant] = useState(false);
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const offline = useOfflineWrites(user?.id || null);
   useEffect(() => {
     const open = () => setShowAssistant(true);
     window.addEventListener(OPEN_ASSISTANT_EVENT, open);
@@ -430,7 +432,21 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
           {!online && (
             <div role="status" className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               <WifiOff className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <span><strong>You're offline.</strong> Showing the data last loaded on this device — new changes can't be saved until you're back online.</span>
+              <span><strong>You're offline.</strong> Showing the data last loaded on this device. You can keep entering — new entries are saved on this phone and upload when you're back online.</span>
+            </div>
+          )}
+          {offline.waiting > 0 && (
+            <div role="status" className="mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+              <UploadCloud className="w-4 h-4 flex-shrink-0" />
+              <span className="flex-1">{offline.waiting} entr{offline.waiting === 1 ? 'y is' : 'ies are'} saved on this phone, waiting to upload. They may not show in lists until uploaded.</span>
+              {online && <button onClick={() => offline.syncNow()} className="text-xs font-semibold text-sky-700 underline">Upload now</button>}
+            </div>
+          )}
+          {offline.failed.length > 0 && (
+            <div role="alert" className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <span className="flex-1">{offline.failed.length} entr{offline.failed.length === 1 ? 'y' : 'ies'} saved offline could not be uploaded: {offline.failed.slice(0, 3).map((f) => `${f.label} (${f.error})`).join('; ')}. Please enter {offline.failed.length === 1 ? 'it' : 'them'} again.</span>
+              <button onClick={offline.clearFailed} aria-label="Dismiss"><X className="w-4 h-4" /></button>
             </div>
           )}
           <div key={refreshKey}>{children}</div>
