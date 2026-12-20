@@ -20,7 +20,10 @@ async function download(img: GalleryImage) {
 
 // Full-screen viewer for case photos: step through, compare any photo
 // side by side with the first one (e.g. pre-op vs post-op), download.
-export default function ImageGallery({ images, startIndex = 0, onClose }: { images: GalleryImage[]; startIndex?: number; onClose: () => void }) {
+export interface GalleryAction { label: string; icon: typeof X; onClick: (index: number) => void }
+
+export default function ImageGallery({ images, startIndex = 0, onClose, actions }: { images: GalleryImage[]; startIndex?: number; onClose: () => void; actions?: GalleryAction[] }) {
+  const [menu, setMenu] = useState(false);
   const [index, setIndex] = useState(startIndex);
   const [compare, setCompare] = useState(false);
   const [compareWith, setCompareWith] = useState(0);
@@ -68,6 +71,17 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
 
   return (
     <div className="keep-dark fixed inset-0 z-[70] bg-slate-950/95 flex flex-col" role="dialog" aria-label="Photo viewer">
+      {menu && actions && (
+        <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setMenu(false)}>
+          <div className="w-full sm:max-w-xs bg-slate-900 rounded-t-3xl sm:rounded-2xl p-3 space-y-1" onClick={(e) => e.stopPropagation()}>
+            {actions.map((a) => (
+              <button key={a.label} onClick={() => { setMenu(false); a.onClick(index); }} className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left text-white hover:bg-white/10">
+                <a.icon className="w-5 h-5" /> {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex items-center gap-1 px-3 py-2 text-white" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.5rem)' }}>
         <p className="text-sm text-white/70 px-2 flex-1 truncate">{index + 1} / {images.length}</p>
         {images.length > 1 && (
@@ -75,6 +89,9 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
             <Columns2 className="w-4 h-4" /> <span className="hidden sm:inline">Compare</span>
           </button>
         )}
+        {actions?.map((a) => (
+          <button key={a.label} onClick={() => a.onClick(index)} className={btn}><a.icon className="w-4 h-4" /> <span className="hidden sm:inline">{a.label}</span></button>
+        ))}
         <button onClick={() => download(current)} className={btn}><Download className="w-4 h-4" /> <span className="hidden sm:inline">Download</span></button>
         {images.length > 1 && (
           <button onClick={downloadAll} disabled={busy} className={btn}><Images className="w-4 h-4" /> <span className="hidden sm:inline">{busy ? 'Saving…' : 'All'}</span></button>
@@ -96,7 +113,8 @@ export default function ImageGallery({ images, startIndex = 0, onClose }: { imag
             ))}
           </div>
         ) : (
-          <figure ref={area} className="flex flex-col items-center justify-center w-full h-full min-h-0 overflow-hidden py-2">
+          <figure ref={area} className="flex flex-col items-center justify-center w-full h-full min-h-0 overflow-hidden py-2"
+            onContextMenu={actions?.length ? (e) => { e.preventDefault(); setMenu(true); } : undefined}>
             {natural && fitted ? (
               <ZoomPan key={current.url} width={fitted.w} height={fitted.h} panWithOneFinger>
                 <img src={current.url} alt={current.caption} className="w-full h-full rounded-lg select-none" draggable={false} />

@@ -7,6 +7,8 @@ import RecycleBinModal from './RecycleBinModal';
 import SearchPalette from './SearchPalette';
 import BackupModal from './BackupModal';
 import { maybeRunAutoBackup } from '@/lib/autoBackup';
+import { PHONE_LOGIN_ENABLED } from '@/lib/phoneAuth';
+import PhoneLinkSection from './PhoneLinkSection';
 
 export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos' | 'planned';
 
@@ -142,6 +144,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             </div>
           </form>
         )}
+        {PHONE_LOGIN_ENABLED && <PhoneLinkSection />}
       </div>
     </div>
   );

@@ -82,3 +82,33 @@ export function findReusable<T extends MatchableClass & { ppt_paths: string[] }>
   }
   return bestScore >= 0.6 ? best : null;
 }
+
+export interface EarlierPpt { classId: string; date: string | null; topic: string; path: string }
+
+/**
+ * PPTs from earlier classes on the same topic (most of the topic words in
+ * common), newest first — so a repeated topic offers last time's slides.
+ */
+export function earlierPptsForTopic(
+  topic: string,
+  classes: { id: string; topic: string; class_date: string | null; ppt_paths?: string[] | null; ppt_path?: string | null }[],
+  excludeClassId?: string | null,
+): EarlierPpt[] {
+  const want = new Set(topicTokens(topic));
+  if (want.size === 0) return [];
+  const seen = new Set<string>();
+  return classes
+    .filter((c) => c.id !== excludeClassId)
+    .map((c) => {
+      const have = new Set(topicTokens(c.topic || ''));
+      let overlap = 0;
+      want.forEach((t) => { if (have.has(t)) overlap++; });
+      return { c, score: have.size ? overlap / Math.max(want.size, have.size) : 0 };
+    })
+    .filter(({ score }) => score >= 0.6)
+    .sort((a, b) => (b.c.class_date || '').localeCompare(a.c.class_date || ''))
+    .flatMap(({ c }) => {
+      const paths = c.ppt_paths && c.ppt_paths.length ? c.ppt_paths : c.ppt_path ? [c.ppt_path] : [];
+      return paths.filter((p) => !seen.has(p) && seen.add(p)).map((path) => ({ classId: c.id, date: c.class_date, topic: c.topic, path }));
+    });
+}

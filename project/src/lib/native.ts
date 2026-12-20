@@ -103,3 +103,20 @@ export async function scheduleMonthlySummaryReminder() {
     /* notifications unavailable — the Dashboard card still shows */
   }
 }
+
+/** Android: daily class reminders from 5 days before each upcoming class (replaces the earlier set). */
+export async function scheduleClassReminders(classes: import('./classReminders').ReminderClass[]) {
+  if (!isNativeApp()) return;
+  try {
+    const { planClassReminders, CLASS_REMINDER_ID_BASE, CLASS_REMINDER_MAX } = await import('./classReminders');
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    await LocalNotifications.cancel({ notifications: Array.from({ length: CLASS_REMINDER_MAX }, (_, i) => ({ id: CLASS_REMINDER_ID_BASE + i })) });
+    const plan = planClassReminders(classes, new Date());
+    if (!plan.length) return;
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted' && (await LocalNotifications.requestPermissions()).display !== 'granted') return;
+    await LocalNotifications.schedule({ notifications: plan.map((p) => ({ id: p.id, title: p.title, body: p.body, schedule: { at: p.at, allowWhileIdle: true } })) });
+  } catch {
+    /* notifications unavailable — the Dashboard still lists upcoming classes */
+  }
+}

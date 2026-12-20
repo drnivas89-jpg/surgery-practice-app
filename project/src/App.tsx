@@ -6,6 +6,7 @@ import Layout, { View } from '@/components/Layout';
 import ResetPassword from '@/components/ResetPassword';
 import NativeAppLock from '@/components/NativeAppLock';
 import EnvBanner from '@/components/EnvBanner';
+import { CLASS_REMINDER_ID_BASE, CLASS_REMINDER_MAX } from '@/lib/classReminders';
 import { ASSISTANT_EVENT, AssistantSession, getAssistantSession } from '@/lib/assistantMode';
 
 // Each page is its own download, fetched the first time it's opened, so
@@ -54,7 +55,8 @@ function AppContent() {
     });
     const tap = import('@capacitor/local-notifications').then(({ LocalNotifications }) =>
       LocalNotifications.addListener('localNotificationActionPerformed', (e) =>
-        setView(e.notification.id === MONTHLY_SUMMARY_NOTIFICATION_ID ? 'dashboard' : 'photos')));
+        setView(e.notification.id === MONTHLY_SUMMARY_NOTIFICATION_ID ? 'dashboard'
+          : e.notification.id >= CLASS_REMINDER_ID_BASE && e.notification.id < CLASS_REMINDER_ID_BASE + CLASS_REMINDER_MAX ? 'hospitals' : 'photos')));
     return () => { handle.then((h) => h.remove()); tap.then((h) => h.remove()).catch(() => {}); };
   }, [session]);
 

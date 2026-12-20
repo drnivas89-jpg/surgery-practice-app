@@ -44,3 +44,16 @@ describe('PPT matching', () => {
     expect(findReusable(classes[2], past)).toBeNull();
   });
 });
+
+describe('earlier PPTs for a repeated topic', () => {
+  it('offers last time’s slides for the same topic, newest first, not unrelated ones', async () => {
+    const { earlierPptsForTopic } = await import('./pptMatch');
+    const classes = [
+      { id: '1', topic: 'Inguinal hernia', class_date: '2025-03-01', ppt_paths: ['a/hernia-2025.pptx'] },
+      { id: '2', topic: 'Inguinal hernias', class_date: '2026-03-01', ppt_paths: ['a/hernia-2026.pptx'] },
+      { id: '3', topic: 'Thyroid swelling', class_date: '2026-04-01', ppt_paths: ['a/thyroid.pptx'] },
+      { id: '4', topic: 'Inguinal hernia', class_date: '2026-12-30', ppt_paths: [] },
+    ];
+    expect(earlierPptsForTopic('Inguinal hernia', classes, '4').map((p) => p.path)).toEqual(['a/hernia-2026.pptx', 'a/hernia-2025.pptx']);
+  });
+});

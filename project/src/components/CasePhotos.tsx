@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, Camera, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Camera, LayoutGrid, List, MoreVertical, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 import CloudStorage from './CloudStorage';
@@ -16,10 +16,13 @@ import { formatDate } from '@/lib/helpers';
 import PhotoReviewer from './PhotoReviewer';
 import LabelEditor from './LabelEditor';
 import PhotoStudio from './PhotoStudio';
-import ImageGallery, { GalleryImage } from './ImageGallery';
+import ImageGallery, { GalleryAction, GalleryImage } from './ImageGallery';
+import { useLongPress } from '@/lib/useLongPress';
 
 type Tab = 'inbox' | 'review' | 'archive';
 const GAP_KEY = 'casePhotoGap';
+const LAYOUT_KEY = 'casePhotoLayout';
+type SheetItem = { label: string; icon: typeof Camera; onClick: () => void; danger?: boolean };
 const GAPS = [30, 60, 90, 120];
 const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const timeOf = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -58,7 +61,11 @@ export default function CasePhotos() {
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [labelling, setLabelling] = useState<CasePhoto[] | null>(null);
   const [editing, setEditing] = useState<CasePhoto | null>(null);
-  const [gallery, setGallery] = useState<{ images: GalleryImage[]; start: number } | null>(null);
+  const [gallery, setGallery] = useState<{ images: GalleryImage[]; start: number; actions?: GalleryAction[] } | null>(null);
+  // Phone-gallery style: folders (one per group / case) or the full list.
+  const [layout, setLayout] = useState<'folders' | 'list'>(() => { try { return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'folders'; } catch { return 'folders'; } });
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<{ title: string; items: SheetItem[] } | null>(null);
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -345,9 +352,9 @@ export default function CasePhotos() {
   };
 
   const selectedApproved = photos.filter((p) => p.status === 'approved' && selected.has(p.id));
-  const shareSelected = async () => {
+  const shareSelected = async (list: CasePhoto[] = selectedApproved) => {
     try {
-      await shareDeidentified(selectedApproved.map((p, i) => {
+      await shareDeidentified(list.map((p, i) => {
         const s = surgeryById.get(p.surgery_id!);
         const n = String(caseNos.get(p.surgery_id!) ?? 0).padStart(3, '0');
         return { url: urls[p.presentation_path || p.clean_path!], name: `Case-${n}-${s ? (s.surgery_date || '').substring(0, 4) : ''}-${i + 1}.jpg` };
@@ -400,8 +407,161 @@ export default function CasePhotos() {
   const viewPhotos = (list: CasePhoto[], start: number, pathOf: (p: CasePhoto) => string | null) =>
     setGallery({ images: list.map((p, i) => ({ url: urls[pathOf(p) || ''] || '', caption: stageLabel(p.stage, p.stage_detail) || `Photo ${i + 1}`, fileName: `photo-${i + 1}.jpg` })).filter((x) => x.url), start });
 
+  // ---------- Folder (gallery) view ----------
+  const press = useLongPress<() => void>((fn) => fn());
+  const setLayoutSaved = (l: 'folders' | 'list') => { setLayout(l); setOpenFolder(null); try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* storage unavailable */ } };
+  const groupTitle = (g: (typeof groups)[number], gi: number) => g.key === 'untimed'
+    ? 'No capture time'
+    : g.start ? `${formatDate(localDate(g.start))} · ${timeOf(g.start)}` : `Group ${gi + 1}`;
+  const approvedPath = (p: CasePhoto) => p.presentation_path || p.clean_path;
+
+  const folderTile = (key: string, title: string, sub: string, cover: string[], onOpen: () => void, onMenu: () => void) => {
+    const handlers = press(onMenu);
+    return (
+      <div key={key} className="group relative">
+        <button type="button" {...handlers} onClick={(e) => { handlers.onClick(e); if (!e.defaultPrevented) onOpen(); }}
+          className="w-full text-left select-none" style={{ WebkitTouchCallout: 'none' }}>
+          <div className="aspect-square rounded-2xl overflow-hidden bg-slate-100 grid grid-cols-2 grid-rows-2 gap-0.5 shadow-sm group-hover:shadow-md transition">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className={`bg-slate-200 overflow-hidden ${cover.length === 1 ? 'col-span-2 row-span-2' : ''} ${cover.length === 1 && i > 0 ? 'hidden' : ''}`}>
+                {cover[i] && urls[cover[i]] ? <img src={urls[cover[i]]} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" /> : null}
+              </div>
+            ))}
+          </div>
+          <p className="mt-1.5 text-sm font-semibold text-slate-700 truncate">{title}</p>
+          <p className="text-xs text-slate-400 truncate">{sub}</p>
+        </button>
+        <button type="button" onClick={onMenu} className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/45 text-white flex items-center justify-center opacity-90 hover:bg-black/65" aria-label={`Options for ${title}`}>
+          <MoreVertical className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  };
+
+  const photoTile = (p: CasePhoto, path: string | null, onOpen: () => void, onMenu: () => void, caption?: string) => {
+    const handlers = press(onMenu);
+    return (
+      <button key={p.id} type="button" {...handlers} onClick={(e) => { handlers.onClick(e); if (!e.defaultPrevented) onOpen(); }}
+        className="relative aspect-square rounded-lg overflow-hidden bg-slate-100 select-none" style={{ WebkitTouchCallout: 'none' }} aria-label="Open photo (long-press for options)">
+        {path && urls[path] ? <img src={urls[path]} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" /> : <Loader2 className="w-4 h-4 m-auto animate-spin text-slate-400" />}
+        {caption && <span className="pointer-events-none absolute bottom-0 inset-x-0 bg-black/55 text-white text-[10px] px-1.5 py-0.5 truncate">{caption}</span>}
+      </button>
+    );
+  };
+
+  const inboxFolderMenu = (g: (typeof groups)[number], gi: number) => setSheet({
+    title: groupTitle(g, gi),
+    items: [
+      { label: 'Assign to patient', icon: UserRoundCog, onClick: () => setPicker({ ids: g.photos.map((p) => p.id), dateHint: g.start ? localDate(g.start) : null }) },
+      { label: 'Open', icon: FolderOpen, onClick: () => setOpenFolder(g.key) },
+      { label: 'Add photos', icon: ImagePlus, onClick: () => openAdd({ groupKey: g.key }) },
+    ],
+  });
+  const inboxPhotoMenu = (p: CasePhoto) => setSheet({
+    title: 'Photo',
+    items: [
+      { label: 'Move to another group', icon: ArrowLeftRight, onClick: () => setMoveMenu(p) },
+      { label: 'Assign to patient', icon: UserRoundCog, onClick: () => setPicker({ ids: [p.id], dateHint: p.taken_at ? p.taken_at.substring(0, 10) : null }) },
+      { label: 'Delete', icon: Trash2, onClick: () => removeOne(p), danger: true },
+    ],
+  });
+  const approvedActions = (list: CasePhoto[]): GalleryAction[] => [
+    { label: 'Label', icon: Tag, onClick: (i) => { setGallery(null); setLabelling([list[i]]); } },
+    { label: 'Edit', icon: Pencil, onClick: (i) => { setGallery(null); setEditing(list[i]); } },
+  ];
+  const caseImages = (surgery: CaseSurgery, ordered: CasePhoto[]): GalleryImage[] => ordered.map((p, i) => ({
+    url: urls[approvedPath(p) || ''] || '', caption: stageLabel(p.stage, p.stage_detail) || `Photo ${i + 1}`, fileName: `${caseName(surgery)} - ${i + 1}.jpg`,
+  }));
+  const archivePhotoMenu = (p: CasePhoto) => setSheet({
+    title: stageLabel(p.stage, p.stage_detail) || 'Photo',
+    items: [
+      { label: 'Label', icon: Tag, onClick: () => setLabelling([p]) },
+      { label: 'Edit', icon: Pencil, onClick: () => setEditing(p) },
+      { label: 'Share de-identified', icon: Share2, onClick: () => shareSelected([p]) },
+    ],
+  });
+
+  const renderInboxFolders = () => {
+    const open = openFolder ? groups.find((g) => g.key === openFolder) : null;
+    if (open) {
+      const gi = groups.indexOf(open);
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setOpenFolder(null)} className="p-2 -ml-2 rounded-lg hover:bg-slate-100" aria-label="Back to folders"><ArrowLeft className="w-5 h-5 text-slate-600" /></button>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-slate-800 truncate">{groupTitle(open, gi)}</p>
+              <p className="text-xs text-slate-400">{open.photos.length} photo{open.photos.length === 1 ? '' : 's'} · long-press a photo for options</p>
+            </div>
+            <button onClick={() => setPicker({ ids: open.photos.map((p) => p.id), dateHint: open.start ? localDate(open.start) : null })} className="btn-primary py-1.5 text-xs">Assign to patient</button>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-1.5">
+            {open.photos.map((p, i) => photoTile(p, p.original_path, () => viewPhotos(open.photos, i, (x) => x.original_path), () => inboxPhotoMenu(p)))}
+            <button type="button" onClick={() => openAdd({ groupKey: open.key })} className="aspect-square rounded-lg border-2 border-dashed border-slate-300 text-slate-500 hover:border-sky-400 hover:text-sky-600 flex flex-col items-center justify-center gap-1 text-xs font-semibold">
+              <ImagePlus className="w-5 h-5" /> Add
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
+          <Clock className="w-3.5 h-3.5" /> New folder when photos are more than
+          <select value={gap} onChange={(e) => { const v = Number(e.target.value); setGap(v); try { localStorage.setItem(GAP_KEY, String(v)); } catch { /* storage unavailable */ } }} className="form-input w-auto py-1 text-xs">
+            {GAPS.map((g) => <option key={g} value={g}>{g} min</option>)}
+          </select>
+          apart. Tap to open · long-press to assign to a patient.
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {groups.map((g, gi) => folderTile(g.key, groupTitle(g, gi), `${g.photos.length} photo${g.photos.length === 1 ? '' : 's'}`,
+            g.photos.slice(0, 4).map((p) => p.original_path || ''), () => setOpenFolder(g.key), () => inboxFolderMenu(g, gi)))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderArchiveFolders = () => {
+    const sortedPhotos = (list: CasePhoto[]) => [...list].sort((a, b) => (a.taken_at || a.created_at).localeCompare(b.taken_at || b.created_at));
+    const open = openFolder ? archiveCases.find((c) => `case:${c.surgery.id}` === openFolder) : null;
+    if (open) {
+      const ordered = sortedPhotos(open.photos);
+      const images = caseImages(open.surgery, ordered);
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setOpenFolder(null)} className="p-2 -ml-2 rounded-lg hover:bg-slate-100" aria-label="Back to folders"><ArrowLeft className="w-5 h-5 text-slate-600" /></button>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-slate-800 truncate">{caseName(open.surgery)}</p>
+              <p className="text-xs text-slate-500 truncate">{patientLine(open.surgery)}</p>
+              <p className="text-xs text-slate-400 truncate">{caseLine(open.surgery)}</p>
+            </div>
+            <button onClick={() => openAdd({ surgeryId: open.surgery.id })} disabled={!!uploading} className="btn-secondary py-1.5 text-xs"><ImagePlus className="w-4 h-4" /> Add</button>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-1.5">
+            {ordered.map((p, i) => photoTile(p, approvedPath(p), () => setGallery({ images, start: i, actions: approvedActions(ordered) }), () => archivePhotoMenu(p), stageLabel(p.stage, p.stage_detail) || undefined))}
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        {archiveCases.map(({ surgery, photos: list }) => {
+          const ordered = sortedPhotos(list);
+          return folderTile(`case:${surgery.id}`, caseName(surgery), `${surgery.patient?.patient_name || ''} · ${list.length} photo${list.length === 1 ? '' : 's'}`,
+            ordered.slice(0, 4).map((p) => approvedPath(p) || ''), () => setOpenFolder(`case:${surgery.id}`),
+            () => setSheet({ title: caseName(surgery), items: [
+              { label: 'Open', icon: FolderOpen, onClick: () => setOpenFolder(`case:${surgery.id}`) },
+              { label: 'View full screen', icon: ZoomIn, onClick: () => setGallery({ images: caseImages(surgery, ordered), start: 0, actions: approvedActions(ordered) }) },
+              { label: 'Add photos', icon: ImagePlus, onClick: () => openAdd({ surgeryId: surgery.id }) },
+            ] }));
+        })}
+      </div>
+    );
+  };
+
   const tabBtn = (t: Tab, label: string, count: number, Icon: typeof Inbox) => (
-    <button onClick={() => { setTab(t); setSelected(new Set()); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${tab === t ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+    <button onClick={() => { setTab(t); setSelected(new Set()); setOpenFolder(null); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${tab === t ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
       <Icon className="w-4 h-4" /> {label}{count ? <span className="text-xs rounded-full bg-sky-100 text-sky-700 px-1.5">{count}</span> : null}
     </button>
   );
@@ -458,6 +618,12 @@ export default function CasePhotos() {
         {tabBtn('review', 'Pending review', reviewCases.length, ShieldCheck)}
         {tabBtn('archive', 'Archive', 0, FolderOpen)}
       </div>
+      {tab !== 'review' && (
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 ml-2 align-top">
+          <button onClick={() => setLayoutSaved('folders')} className={`p-2 rounded-lg ${layout === 'folders' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500'}`} aria-label="Folder view" aria-pressed={layout === 'folders'}><LayoutGrid className="w-4 h-4" /></button>
+          <button onClick={() => setLayoutSaved('list')} className={`p-2 rounded-lg ${layout === 'list' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500'}`} aria-label="List view" aria-pressed={layout === 'list'}><List className="w-4 h-4" /></button>
+        </div>
+      )}
 
       {loading ? (
         <div className="card p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>
@@ -467,7 +633,7 @@ export default function CasePhotos() {
             <div className="card p-8 text-center text-sm text-slate-500">
               No new photos. Use <strong>Camera</strong> in theatre — photos taken here stay private and never go to your phone gallery.
             </div>
-          ) : (
+          ) : layout === 'folders' ? renderInboxFolders() : (
             <>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <Clock className="w-3.5 h-3.5" /> New case when photos are more than
@@ -560,7 +726,7 @@ export default function CasePhotos() {
           </div>
           {archiveCases.length === 0 ? (
             <div className="card p-8 text-center text-sm text-slate-500">{photos.some((p) => p.status === 'approved') ? 'No cases match.' : 'Approved cases appear here.'}</div>
-          ) : archiveCases.map(({ surgery, photos: list }) => {
+          ) : layout === 'folders' ? renderArchiveFolders() : archiveCases.map(({ surgery, photos: list }) => {
             const ordered = [...list].sort((a, b) => (a.taken_at || a.created_at).localeCompare(b.taken_at || b.created_at));
             const images: GalleryImage[] = ordered.map((p, i) => ({
               url: urls[p.presentation_path || p.clean_path!], caption: stageLabel(p.stage, p.stage_detail) || `Photo ${i + 1}`, fileName: `${caseName(surgery)} - ${i + 1}.jpg`,
@@ -618,7 +784,7 @@ export default function CasePhotos() {
                   <button onClick={() => setEditing(selectedApproved[0])} className="btn-secondary py-1.5"><Pencil className="w-4 h-4" /> Edit</button>
                 )}
                 <button onClick={() => setLabelling(selectedApproved)} disabled={!selectedApproved.length} className="btn-secondary py-1.5"><Tag className="w-4 h-4" /> Label</button>
-                <button onClick={shareSelected} disabled={!selectedApproved.length} className="btn-primary py-1.5"><Share2 className="w-4 h-4" /> Share de-identified</button>
+                <button onClick={() => shareSelected()} disabled={!selectedApproved.length} className="btn-primary py-1.5"><Share2 className="w-4 h-4" /> Share de-identified</button>
               </>
             )}
             <button onClick={() => setSelected(new Set())} className="p-1.5 text-slate-400 hover:text-slate-600" aria-label="Clear selection"><X className="w-4 h-4" /></button>
@@ -656,7 +822,19 @@ export default function CasePhotos() {
       {editing && editing.clean_path && urls[editing.clean_path] && (
         <PhotoStudio photo={editing} cleanUrl={urls[editing.clean_path]} onClose={() => setEditing(null)} onSaved={() => { setSelected(new Set()); load().then(() => backup(false)); }} />
       )}
-      {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} onClose={() => setGallery(null)} />}
+      {gallery && <ImageGallery images={gallery.images} startIndex={gallery.start} actions={gallery.actions} onClose={() => setGallery(null)} />}
+      {sheet && (
+        <div className="fixed inset-0 bg-slate-950/40 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setSheet(null)}>
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl p-3 w-full sm:max-w-sm shadow-2xl" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 0.75rem)' }} onClick={(e) => e.stopPropagation()}>
+            <p className="px-3 pt-1 pb-2 text-sm font-semibold text-slate-800 truncate">{sheet.title}</p>
+            {sheet.items.map((it) => (
+              <button key={it.label} onClick={() => { setSheet(null); it.onClick(); }} className={`w-full flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium hover:bg-slate-50 ${it.danger ? 'text-rose-600' : 'text-slate-700'}`}>
+                <it.icon className="w-5 h-5" /> {it.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {moveMenu && (
         <div className="fixed inset-0 bg-slate-950/40 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setMoveMenu(null)}>
           <div className="bg-white rounded-t-3xl sm:rounded-2xl p-5 w-full sm:max-w-sm shadow-2xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>

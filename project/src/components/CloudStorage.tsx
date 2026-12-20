@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { syncDocuments } from '@/lib/cloud/docSync';
 import { CheckCircle2, Cloud, Loader2, Plug, RefreshCw, Unplug, X } from 'lucide-react';
 import { connect, PROVIDERS, ProviderInfo } from '@/lib/cloud/providers';
 import { CLOUD_EVENT, Connection, loadConnections, ProviderKind, removeConnection } from '@/lib/cloud/store';
@@ -20,6 +21,12 @@ export default function CloudStorage({ userId, onClose, onSyncNow, syncing }: Pr
   const [error, setError] = useState<string | null>(null);
   const [openForm, setOpenForm] = useState<ProviderKind | null>(null);
   const [fields, setFields] = useState<Partial<Connection>>({});
+  const [docStatus, setDocStatus] = useState<string | null>(null);
+  const copyDocuments = async () => {
+    setDocStatus('Copying documents…');
+    const r = await syncDocuments(userId, { interactive: true, force: true });
+    setDocStatus(r.errors.length ? r.errors.join(' · ') : r.uploaded ? `Copied ${r.uploaded} document${r.uploaded === 1 ? '' : 's'}.` : 'All documents are already copied.');
+  };
 
   useEffect(() => {
     const sync = () => setConnections(loadConnections(userId));
@@ -129,6 +136,13 @@ export default function CloudStorage({ userId, onClose, onSyncNow, syncing }: Pr
               {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} {syncing || 'Back up now'}
             </button>
             <span className="text-xs text-slate-500">{connected === 1 ? 'Saving to 1 place' : `Dual backup: saving to ${connected} places`} besides the app.</span>
+          </div>
+        )}
+        {connected > 0 && (
+          <div className="rounded-xl bg-slate-50 p-3 space-y-2">
+            <p className="text-xs text-slate-600">Also copied once a day, into <strong>Surgery Practice › Documents</strong>: class PPTs, discharge summaries, HPE / FNAC reports and investigation files. The weekly full backup goes there too.</p>
+            <button onClick={copyDocuments} disabled={docStatus === 'Copying documents…'} className="btn-secondary py-1.5 text-xs"><RefreshCw className="w-3.5 h-3.5" /> Copy documents now</button>
+            {docStatus && <p className="text-xs text-slate-500">{docStatus}</p>}
           </div>
         )}
       </div>

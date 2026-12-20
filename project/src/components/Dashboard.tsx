@@ -13,7 +13,7 @@ import { buildDashboardAlerts, DashboardAlert } from '@/lib/alerts';
 import { buildHospitalSummaries, SURGERY_CATEGORIES, LEAVE_BREAKDOWN_KEYS, LeaveBreakdown } from '@/lib/hospitalSummary';
 import { View } from './Layout';
 import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal';
-import { scheduleReviewReminder } from '@/lib/native';
+import { scheduleClassReminders, scheduleReviewReminder } from '@/lib/native';
 import { useUserSettings } from '@/lib/leaveBalance';
 import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import DashboardHospitalCards from './DashboardHospitalCards';
@@ -135,6 +135,10 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       setAttendance(att || []);
       setRevenueTransactions(rt || []);
       setClasses(cls || []);
+      scheduleClassReminders((cls || []).map((c: ClassEntry) => ({
+        id: c.id, topic: c.topic, class_type: c.class_type, class_date: c.class_date, class_time: c.class_time, location: c.location,
+        hasSlides: (c.ppt_paths && c.ppt_paths.length > 0) || !!c.ppt_path,
+      })));
       setHolidays(hol);
       setLoading(false);
     })();

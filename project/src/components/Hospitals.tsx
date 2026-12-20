@@ -26,6 +26,7 @@ import ClassCalendar from './ClassCalendar';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import HospitalPayFields from './HospitalPayFields';
 import { OPEN_NEW_PATIENT_KEY, takeNavRequest } from '@/lib/navigation';
+import { earlierPptsForTopic } from '@/lib/pptMatch';
 import { DEFAULT_PAY_FORM, PayForm, payError, payFormFromHospital, payFormPayload } from '@/lib/payForm';
 import { emptyProcedureCounts, procedureCountsPayload, validateProcedureCounts, friendlyCountError } from '@/lib/procedureCounts';
 import { useUserSettings } from '@/lib/leaveBalance';
@@ -1052,6 +1053,23 @@ export default function Hospitals() {
             <div>
               <label htmlFor="c-topic" className="block text-sm font-medium text-slate-600 mb-1.5">Topic</label>
               <input id="c-topic" name="topic" type="text" value={cTopic} onChange={(e) => setCTopic(e.target.value)} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none" />
+              {(() => {
+                // Same topic taught before: offer last time's slides.
+                const earlier = earlierPptsForTopic(cTopic, classes, editingClassId).filter((e) => !cExistingPptPaths.includes(e.path)).slice(0, 3);
+                if (!earlier.length) return null;
+                return (
+                  <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-2.5 space-y-1.5">
+                    <p className="text-xs font-semibold text-violet-800">Slides from an earlier class on this topic</p>
+                    {earlier.map((e) => (
+                      <div key={e.path} className="flex items-center gap-2 text-xs">
+                        <span className="flex-1 min-w-0 truncate text-violet-900">{e.path.split('/').pop()} <span className="text-violet-600/70">· {e.topic}{e.date ? `, ${formatDate(e.date)}` : ''}</span></span>
+                        {classPptUrls[e.path] && <a href={classPptUrls[e.path]} target="_blank" rel="noopener noreferrer" className="font-semibold text-violet-700">Open</a>}
+                        <button type="button" onClick={() => setCExistingPptPaths([...cExistingPptPaths, e.path])} className="font-semibold text-white bg-violet-600 rounded-md px-2 py-1">Use</button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

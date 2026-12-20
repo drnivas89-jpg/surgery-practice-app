@@ -2,6 +2,7 @@ import { fetchAllData, recordBackupDone } from './backup';
 import { todayLocalDateStr } from './helpers';
 import { loadConnections } from './cloud/store';
 import { ensureToken, providerInfo, uploadFile, NeedsReconnect } from './cloud/providers';
+import { syncDocuments } from './cloud/docSync';
 
 // Automatic weekly backup to the cloud storage the doctor connected on this
 // device (Case Photos → Cloud storage). Cloud sign-ins live on the device,
@@ -89,6 +90,8 @@ export function runCloudBackup(userId: string, opts: { interactive?: boolean } =
 /** Called once the app has opened: runs the weekly backup quietly when due. */
 export async function maybeRunAutoBackup(userId: string) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  // Document copies (PPTs, discharge summaries, HPE reports): once a day, quietly.
+  syncDocuments(userId, { interactive: false }).catch(() => { /* retried tomorrow */ });
   const hasCloud = connectedClouds(userId).length > 0;
   if (!autoBackupDue(readAutoBackup(userId), todayLocalDateStr(), hasCloud)) return;
   await runCloudBackup(userId, { interactive: false });
