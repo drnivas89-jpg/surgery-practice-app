@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { PHONE_LOGIN_ENABLED } from '@/lib/phoneAuth';
-import PhoneSignIn from './PhoneSignIn';
 import { Stethoscope, Mail, Lock, Phone, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 export default function Auth() {
   const { signIn, signUp, resetPassword } = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'phone'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
@@ -37,7 +35,7 @@ export default function Auth() {
     setResetSent(true);
   };
 
-  const switchMode = (m: 'signin' | 'signup' | 'forgot' | 'phone') => {
+  const switchMode = (m: 'signin' | 'signup' | 'forgot') => {
     setMode(m);
     setError(null);
     setResetSent(false);
@@ -57,8 +55,7 @@ export default function Auth() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-xl shadow-slate-200/60 p-8">
-          {mode === 'phone' && <PhoneSignIn onBack={() => switchMode('signin')} />}
-          {mode !== 'forgot' && mode !== 'phone' && (
+          {mode !== 'forgot' && (
             <div className="flex gap-2 mb-6 bg-slate-100 p-1 rounded-xl">
               <button
                 onClick={() => switchMode('signin')}
@@ -79,7 +76,7 @@ export default function Auth() {
             </div>
           )}
 
-          {mode === 'phone' ? null : mode === 'forgot' ? (
+          {mode === 'forgot' ? (
             <>
               <button
                 onClick={() => switchMode('signin')}
@@ -227,11 +224,6 @@ export default function Auth() {
                 </button>
               </form>
 
-              {mode === 'signin' && PHONE_LOGIN_ENABLED && (
-                <button onClick={() => switchMode('phone')} className="w-full mt-3 py-2.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                  Sign in with mobile number (OTP)
-                </button>
-              )}
               {mode === 'signup' && (
                 <p className="text-xs text-slate-400 mt-4 text-center">
                   Each surgeon gets their own private workspace. Your data is visible only to you.
