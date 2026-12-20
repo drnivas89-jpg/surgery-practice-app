@@ -17,7 +17,16 @@ interface PatientRegistrationWizardProps {
   onCancel: () => void;
   /** Open the follow-up visit entry for an existing patient. */
   onFollowUp?: (p: Patient) => void;
+  /** Values from a spoken / scanned entry, shown for checking. */
+  preset?: WizardPreset | null;
 }
+
+export interface WizardPreset {
+  hospitalId?: string; name?: string; age?: number; sex?: 'male' | 'female' | 'other'; mobile?: string;
+  diagnosis?: string; patientType?: 'op' | 'ip' | 'opinion'; fees?: number; followUpDays?: number; prescription?: string;
+}
+
+const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return todayLocalDateStr(d); };
 
 const formatShortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -34,15 +43,15 @@ interface InvestigationDraft {
   notes: string;
 }
 
-export default function PatientRegistrationWizard({ hospitals, defaultHospitalId, onDone, onCancel, onFollowUp }: PatientRegistrationWizardProps) {
+export default function PatientRegistrationWizard({ hospitals, defaultHospitalId, onDone, onCancel, onFollowUp, preset }: PatientRegistrationWizardProps) {
   const { user } = useAuth();
 
   // Step 1 — demographics
-  const [hospitalId, setHospitalId] = useState(defaultHospitalId || '');
-  const [name, setName] = useState('');
-  const [age, setAge] = useState('');
-  const [sex, setSex] = useState('');
-  const [mobileNumber, setMobileNumber] = useState('');
+  const [hospitalId, setHospitalId] = useState(preset?.hospitalId || defaultHospitalId || '');
+  const [name, setName] = useState(preset?.name || '');
+  const [age, setAge] = useState(preset?.age != null ? String(preset.age) : '');
+  const [sex, setSex] = useState<string>(preset?.sex || '');
+  const [mobileNumber, setMobileNumber] = useState(preset?.mobile || '');
 
   // Patients already on record with a similar name (review patients).
   const [matches, setMatches] = useState<Patient[]>([]);
@@ -50,6 +59,20 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
   // episode keeps that patient's unique ID so their history stays together.
   const [reuseUniqueId, setReuseUniqueId] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
+  // Suggestions from the doctor's own earlier entries (fewer letters to type).
+  const [pastDiagnoses, setPastDiagnoses] = useState<string[]>([]);
+  const [pastProcedures, setPastProcedures] = useState<string[]>([]);
+  useEffect(() => {
+    const uniq = (list: (string | null)[]) => {
+      const counts = new Map<string, number>();
+      list.forEach((v) => { const k = (v || '').trim(); if (k) counts.set(k, (counts.get(k) || 0) + 1); });
+      return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map(([k]) => k);
+    };
+    supabase.from('patients').select('diagnosis').not('diagnosis', 'is', null).order('created_at', { ascending: false }).limit(1000)
+      .then(({ data }) => setPastDiagnoses(uniq((data || []).map((d) => d.diagnosis))));
+    supabase.from('surgeries').select('procedure_name').order('created_at', { ascending: false }).limit(1000)
+      .then(({ data }) => setPastProcedures(uniq((data || []).map((d) => d.procedure_name))));
+  }, []);
 
   useEffect(() => {
     const q = name.trim();
@@ -76,13 +99,13 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
   };
 
   // Step 2 — diagnosis
-  const [diagnosis, setDiagnosis] = useState('');
+  const [diagnosis, setDiagnosis] = useState(preset?.diagnosis || '');
 
   // Step 3 — OP, IP, or Opinion
-  const [patientType, setPatientType] = useState<'op' | 'ip' | 'opinion' | null>(null);
+  const [patientType, setPatientType] = useState<'op' | 'ip' | 'opinion' | null>(preset?.patientType || null);
 
   // OP / Opinion branch
-  const [prescription, setPrescription] = useState('');
+  const [prescription, setPrescription] = useState(preset?.prescription || '');
 
   // IP branch
   const [treatmentType, setTreatmentType] = useState<'surgical' | 'non_surgical' | null>(null);
@@ -109,11 +132,11 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
   const [prescriptionItems, setPrescriptionItems] = useState(DEFAULT_PRESCRIPTION);
 
   // Follow-up (shared by all)
-  const [followUpNeeded, setFollowUpNeeded] = useState(false);
-  const [followUpDate, setFollowUpDate] = useState('');
+  const [followUpNeeded, setFollowUpNeeded] = useState(!!preset?.followUpDays);
+  const [followUpDate, setFollowUpDate] = useState(preset?.followUpDays ? addDays(preset.followUpDays) : '');
 
   // Fees (shared by all — final step)
-  const [fees, setFees] = useState('');
+  const [fees, setFees] = useState(preset?.fees != null ? String(preset.fees) : '');
 
   const [stepIndex, setStepIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -393,6 +416,15 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
           <div>
             <label htmlFor="w-diagnosis" className="block text-sm font-medium text-slate-600 mb-1.5">Diagnosis</label>
             <textarea id="w-diagnosis" name="diagnosis" value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} rows={4} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition resize-none" placeholder="e.g. Right inguinal hernia" autoFocus />
+            {(() => {
+              const q = diagnosis.trim().toLowerCase();
+              const picks = pastDiagnoses.filter((d) => d.toLowerCase() !== q && (!q || d.toLowerCase().includes(q))).slice(0, 6);
+              return picks.length ? (
+                <div className="flex flex-wrap gap-1.5 mt-2" aria-label="Earlier diagnoses">
+                  {picks.map((d) => <button key={d} type="button" onClick={() => setDiagnosis(d)} className="text-xs rounded-full bg-slate-100 hover:bg-sky-100 text-slate-600 px-2.5 py-1">{d}</button>)}
+                </div>
+              ) : null;
+            })()}
           </div>
         )}
 
@@ -488,7 +520,8 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
             </div>
             <div>
               <label htmlFor="w-procedure-name" className="block text-sm font-medium text-slate-600 mb-1.5">Procedure Name</label>
-              <input id="w-procedure-name" name="procedureName" type="text" value={procedureName} onChange={(e) => setProcedureName(e.target.value)} onBlur={handleProcedureNameBlur} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition" placeholder="e.g. Laparoscopic Cholecystectomy" autoFocus />
+              <input id="w-procedure-name" name="procedureName" type="text" list="w-past-procedures" value={procedureName} onChange={(e) => setProcedureName(e.target.value)} onBlur={handleProcedureNameBlur} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition" placeholder="e.g. Laparoscopic Cholecystectomy" autoFocus />
+              <datalist id="w-past-procedures">{pastProcedures.map((p) => <option key={p} value={p} />)}</datalist>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

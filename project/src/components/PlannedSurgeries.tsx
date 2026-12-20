@@ -76,7 +76,6 @@ export default function PlannedSurgeries() {
     await supabase.from('planned_surgeries').update({ checklist }).eq('id', r.id);
   };
   const remove = async (r: PlannedSurgery) => {
-    if (!confirm('Delete this planned surgery?')) return;
     const { error } = await moveToBin('planned_surgery', `Planned: ${r.patient_name || r.procedure_name}`, binParts.row('planned_surgeries', r.id));
     if (error) { alert(error); return; }
     load();

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usualHospital } from '@/lib/commands';
 import { supabase } from '@/lib/supabase';
 import { Attendance, Hospital } from '@/lib/types';
 import { todayLocalDateStr } from '@/lib/helpers';
@@ -19,6 +20,16 @@ interface Props {
   userId: string;
   onClose: () => void;
   onSaved: () => void;
+  /** Values from a spoken / typed command, shown for checking before saving. */
+  preset?: QuickLogPreset;
+}
+
+export interface QuickLogPreset {
+  hospitalId?: string;
+  date?: string;
+  op?: number; opinion?: number; opFees?: number; received?: number;
+  major?: number; minor?: number; bedside?: number; endoscopy?: number; procedureFees?: number;
+  attendance?: Partial<AttendanceChoiceState>;
 }
 
 const readLastHospital = () => { try { return localStorage.getItem(LAST_HOSPITAL_KEY); } catch { return null; } };
@@ -26,10 +37,14 @@ const readLastHospital = () => { try { return localStorage.getItem(LAST_HOSPITAL
 // One screen for the whole day: attendance + OP/opinion counts + fees.
 // Pre-fills whatever is already recorded for that hospital+date, so saving
 // again simply updates it.
-export default function QuickLogModal({ hospitals, attendance, colContext, userId, onClose, onSaved }: Props) {
+export default function QuickLogModal({ hospitals, attendance, colContext, userId, onClose, onSaved, preset }: Props) {
   const last = readLastHospital();
-  const [hospitalId, setHospitalId] = useState(hospitals.some((h) => h.id === last) ? last! : hospitals[0]?.id || '');
-  const [date, setDate] = useState(todayLocalDateStr());
+  // Spoken hospital, else the usual hospital for this weekday, else the last one used.
+  const usual = usualHospital(attendance, preset?.date || todayLocalDateStr());
+  const [hospitalId, setHospitalId] = useState(
+    preset?.hospitalId || (usual && hospitals.some((h) => h.id === usual) ? usual : hospitals.some((h) => h.id === last) ? last! : hospitals[0]?.id || ''));
+  const [date, setDate] = useState(preset?.date || todayLocalDateStr());
+  const presetPending = useRef(!!preset);
   const existingAtt = attendance.find((a) => a.hospital_id === hospitalId && a.attendance_date === date) || null;
   const [attState, setAttState] = useState<AttendanceChoiceState>(attendanceToChoiceState(existingAtt));
   const [op, setOp] = useState('');
@@ -51,10 +66,42 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
       setFeesGen(data?.fees_generated ? String(data.fees_generated) : '');
       setFeesRec(data?.fees_received ? String(data.fees_received) : '');
       setNotes(data?.notes || '');
-      setProcs(procedureCountsFromEntry(data));
+      const saved = procedureCountsFromEntry(data);
       setHadCounts(entryHasCountColumns(data));
+      if (presetPending.current && preset) {
+        // Spoken values go on top of what is saved, for checking before Save.
+        presetPending.current = false;
+        const str = (v: number | undefined, cur: string) => (v !== undefined ? String(v) : cur);
+        setOp((c) => str(preset.op, c)); setOpinion((c) => str(preset.opinion, c));
+        setFeesGen((c) => str(preset.opFees, c)); setFeesRec((c) => str(preset.received, c));
+        const split = { ...saved.split };
+        if (preset.major !== undefined) split.procedures_major = String(preset.major);
+        if (preset.minor !== undefined) split.procedures_minor = String(preset.minor);
+        if (preset.bedside !== undefined) split.procedures_bedside = String(preset.bedside);
+        if (preset.endoscopy !== undefined) split.procedures_endoscopy = String(preset.endoscopy);
+        const total = Object.values(split).reduce((t, v) => t + (parseInt(v, 10) || 0), 0);
+        setProcs({ ...saved, split, total: total ? String(total) : saved.total, fees: preset.procedureFees !== undefined ? String(preset.procedureFees) : saved.fees });
+        if (preset.attendance) setAttState((a) => ({ ...a, ...preset.attendance }));
+      } else {
+        setProcs(saved);
+      }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- preset is applied once
   }, [hospitalId, date, attendance]);
+
+  // "Same as yesterday": copy yesterday's attendance and numbers at this hospital as a starting point.
+  const sameAsYesterday = async () => {
+    const y = new Date(`${date}T00:00:00`); y.setDate(y.getDate() - 1);
+    const yStr = todayLocalDateStr(y);
+    setAttState(attendanceToChoiceState(attendance.find((a) => a.hospital_id === hospitalId && a.attendance_date === yStr) || null));
+    const { data } = await supabase.from('monthly_entries').select('*').eq('hospital_id', hospitalId).eq('entry_date', yStr).maybeSingle();
+    if (!data) { setError('Nothing logged yesterday at this hospital.'); return; }
+    setError(null);
+    setOp(data.op_patients ? String(data.op_patients) : ''); setOpinion(data.opinion_patients ? String(data.opinion_patients) : '');
+    setFeesGen(data.fees_generated ? String(data.fees_generated) : ''); setFeesRec(data.fees_received ? String(data.fees_received) : '');
+    const copied = procedureCountsFromEntry(data);
+    setProcs({ ...copied, hadFees: procs.hadFees });
+  };
 
   const colSummary = useMemo(() => getColSummary(attendance, hospitalId, { context: colContext, asOf: date }), [attendance, hospitalId, colContext, date]);
   const isGov = colContext.governmentHospitalIds.has(hospitalId);
@@ -121,9 +168,11 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
           <select aria-label="Hospital" value={hospitalId} onChange={(e) => setHospitalId(e.target.value)} className="form-input">
             {hospitals.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
-          <input aria-label="Date" type="date" value={date} max={todayLocalDateStr()} onChange={(e) => setDate(e.target.value || todayLocalDateStr())} className="form-input w-40" />
+          <input aria-label="Date" type="date" value={date} max={attState.choice === 'leave' ? undefined : todayLocalDateStr()} onChange={(e) => setDate(e.target.value || todayLocalDateStr())} className="form-input w-40" />
         </div>
-        {existingAtt && <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">Already logged for this day — saving updates it.</p>}
+        {existingAtt ? <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">Already logged for this day — saving updates it.</p>
+          : <button type="button" onClick={sameAsYesterday} className="text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-lg px-3 py-2">↺ Same as yesterday</button>}
+        {preset && <p className="text-xs text-violet-700 bg-violet-50 rounded-lg px-3 py-2">Filled from what you said — check, then Save.</p>}
 
         <AttendanceStatusPicker value={attState} onChange={setAttState} colAvailableDates={redeemableOn(colSummary, date)} holidayName={holidayName} isGovernment={isGov} size="compact" />
 

@@ -15,6 +15,7 @@ import { View } from './Layout';
 import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal';
 import { scheduleClassReminders, scheduleReviewReminder } from '@/lib/native';
 import { useUserSettings } from '@/lib/leaveBalance';
+import { useT } from '@/lib/i18n';
 import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import DashboardHospitalCards from './DashboardHospitalCards';
 import MonthlySummaryCard from './MonthlySummaryCard';
@@ -72,6 +73,7 @@ const greeting = () => {
 export default function Dashboard({ onNavigate }: DashboardProps) {
   const { user } = useAuth();
   const { settings: userSettings } = useUserSettings();
+  const { t } = useT();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -279,7 +281,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             onClick={() => setShowQuickLog(true)}
             className="relative mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-sky-700 shadow-md hover:bg-sky-50 transition"
           >
-            <PenLine className="w-4 h-4" /> Log the day
+            <PenLine className="w-4 h-4" /> {t('Log the day')}
           </button>
         )}
         {hospitals.length > 0 && (
@@ -287,7 +289,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             onClick={() => { try { sessionStorage.setItem(OPEN_NEW_PATIENT_KEY, '1'); } catch { /* storage unavailable */ } onNavigate('hospitals'); }}
             className="relative mt-4 ml-2 inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/40 hover:bg-white/25 transition"
           >
-            <UserPlus className="w-4 h-4" /> New patient
+            <UserPlus className="w-4 h-4" /> {t('New patient')}
           </button>
         )}
       </div>

@@ -56,7 +56,7 @@ export async function moveToBin(kind: string, label: string, parts: BinPart[]): 
   }
   if (Object.values(tables).every((rows) => rows.length === 0)) return { error: null };
 
-  const { error: binError } = await supabase.from('recycle_bin').insert({ kind, label, snapshot: { tables } });
+  const { data: entry, error: binError } = await supabase.from('recycle_bin').insert({ kind, label, snapshot: { tables } }).select().single();
   if (binError) {
     return { error: binError.message.includes('recycle_bin') ? 'Recycle bin not set up yet — run the latest database update in Supabase first.' : binError.message };
   }
@@ -65,8 +65,12 @@ export async function moveToBin(kind: string, label: string, parts: BinPart[]): 
     const { error } = await deleteMatching(part.table, part.match);
     if (error) return { error: error.message };
   }
+  // Offer "Undo" for a few seconds (see UndoToast).
+  if (entry && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<BinEntry>(BINNED_EVENT, { detail: entry as BinEntry }));
   return { error: null };
 }
+
+export const BINNED_EVENT = 'moved-to-bin';
 
 export async function listBin(): Promise<BinEntry[]> {
   const { data } = await supabase.from('recycle_bin').select('*').order('deleted_at', { ascending: false });

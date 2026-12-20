@@ -25,7 +25,8 @@ import LeaveBalance from './LeaveBalance';
 import ClassCalendar from './ClassCalendar';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import HospitalPayFields from './HospitalPayFields';
-import { OPEN_NEW_PATIENT_KEY, takeNavRequest } from '@/lib/navigation';
+import { NAV_EVENT, NEW_PATIENT_PRESET_KEY, OPEN_NEW_PATIENT_KEY, takeNavPayload, takeNavRequest } from '@/lib/navigation';
+import type { WizardPreset } from './PatientRegistrationWizard';
 import { earlierPptsForTopic } from '@/lib/pptMatch';
 import { DEFAULT_PAY_FORM, PayForm, payError, payFormFromHospital, payFormPayload } from '@/lib/payForm';
 import { emptyProcedureCounts, procedureCountsPayload, validateProcedureCounts, friendlyCountError } from '@/lib/procedureCounts';
@@ -54,6 +55,7 @@ export default function Hospitals() {
   const [name, setName] = useState('');
   const [isGovernment, setIsGovernment] = useState(false);
   const [payForm, setPayForm] = useState<PayForm>(DEFAULT_PAY_FORM);
+  const [wizardPreset, setWizardPreset] = useState<WizardPreset | null>(null);
   const [payEdit, setPayEdit] = useState<{ hospital: Hospital; form: PayForm; error: string | null } | null>(null);
   const [showMissing, setShowMissing] = useState(false);
   const [holidays, setHolidays] = useState<GovHoliday[]>([]);
@@ -164,7 +166,14 @@ export default function Hospitals() {
   useEffect(() => { load(); }, []);
   // Dashboard "New patient" opens the registration form straight away.
   useEffect(() => {
-    if (takeNavRequest(OPEN_NEW_PATIENT_KEY)) { setEditingPatient(null); setEntryHospitalId(''); setShowPatientForm(true); }
+    const check = () => {
+      const preset = takeNavPayload<WizardPreset>(NEW_PATIENT_PRESET_KEY);
+      if (preset) { setWizardPreset(preset); setEditingPatient(null); setEntryHospitalId(''); setShowPatientForm(true); return; }
+      if (takeNavRequest(OPEN_NEW_PATIENT_KEY)) { setWizardPreset(null); setEditingPatient(null); setEntryHospitalId(''); setShowPatientForm(true); }
+    };
+    check();
+    window.addEventListener(NAV_EVENT, check);
+    return () => window.removeEventListener(NAV_EVENT, check);
   }, []);
 
   const resetEntryForm = () => {
@@ -296,7 +305,7 @@ export default function Hospitals() {
 
 
   const handleDeleteDay = async (hospitalId: string, date: string) => {
-    if (!confirm(`Delete all daily-entry and attendance records for ${formatDate(date)}? This cannot be undone.`)) return;
+    if (!confirm(`Delete all daily-entry and attendance records for ${formatDate(date)}? You can undo this, or restore it from the Recycle bin for 30 days.`)) return;
     const { error: binErr } = await moveToBin('day', `${hospitals.find((h) => h.id === hospitalId)?.name || 'Hospital'} — ${formatDate(date)}`, binParts.day(hospitalId, date));
     if (binErr) { alert(binErr); return; }
     load();
@@ -379,7 +388,6 @@ export default function Hospitals() {
   };
 
   const handleDeleteClass = async (id: string) => {
-    if (!confirm('Delete this class entry?')) return;
     const { error: binErr } = await moveToBin('class', 'Class entry', binParts.row('classes', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -438,12 +446,13 @@ export default function Hospitals() {
           hospitals={hospitals}
           defaultHospitalId={entryHospitalId || undefined}
           onDone={() => {
-            setShowPatientForm(false);
+            setShowPatientForm(false); setWizardPreset(null);
             setPatientSearch('');
             load();
           }}
-          onCancel={() => setShowPatientForm(false)}
+          onCancel={() => { setShowPatientForm(false); setWizardPreset(null); }}
           onFollowUp={(p) => setEditingPatient(p)}
+          preset={wizardPreset}
         />
       );
     }

@@ -195,7 +195,6 @@ export default function Revenue() {
   };
 
   const handleDeletePayment = async (id: string) => {
-    if (!confirm('Delete this payment?')) return;
     const { error: binErr } = await moveToBin('payment', 'Payment', binParts.row('payments', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -263,7 +262,6 @@ export default function Revenue() {
   };
 
   const handleDeleteEntry = async (id: string) => {
-    if (!confirm('Delete this daily entry?')) return;
     const { error: binErr } = await moveToBin('daily_entry', 'Daily entry', binParts.row('monthly_entries', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -309,7 +307,6 @@ export default function Revenue() {
   };
 
   const handleDeleteTxn = async (id: string) => {
-    if (!confirm('Delete this transaction?')) return;
     const { error: binErr } = await moveToBin('revenue', 'Revenue transaction', binParts.row('revenue_transactions', id));
     if (binErr) { alert(binErr); return; }
     load();

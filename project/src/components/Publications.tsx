@@ -92,7 +92,6 @@ export default function Publications() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this publication?')) return;
     const { error: binErr } = await moveToBin('publication', 'Publication', binParts.row('publications', id));
     if (binErr) { alert(binErr); return; }
     load();

@@ -41,6 +41,12 @@ export default defineConfig({
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ],
+        // Long-press the installed app icon (Chrome on Android, desktop).
+        shortcuts: [
+          { name: 'Speak or type', short_name: 'Speak', url: '/?action=speak', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+          { name: 'New patient', short_name: 'New patient', url: '/?action=new-patient', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+          { name: 'Case photos', short_name: 'Photos', url: '/?action=photos', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
         ]
       }
     })

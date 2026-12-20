@@ -347,7 +347,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeleteSurgery = async (id: string) => {
-    if (!confirm('Delete this surgery record?')) return;
     const { error: binErr } = await moveToBin('surgery', `Surgery — ${patient?.patient_name || ''}`, binParts.row('surgeries', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -388,7 +387,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeleteVisit = async (id: string) => {
-    if (!confirm('Delete this follow-up visit?')) return;
     const { error: binErr } = await moveToBin('visit', `Follow-up visit — ${patient?.patient_name || ''}`, binParts.row('follow_up_visits', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -438,7 +436,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeleteFollowUp = async (id: string) => {
-    if (!confirm('Delete this follow-up record?')) return;
     const { error: binErr } = await moveToBin('pathology', `Pathology report — ${patient?.patient_name || ''}`, binParts.row('follow_ups', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -475,7 +472,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeletePayment = async (id: string) => {
-    if (!confirm('Delete this payment record?')) return;
     const { error: binErr } = await moveToBin('payment', `Payment — ${patient?.patient_name || ''}`, binParts.row('payments', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -526,7 +522,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeleteInvestigation = async (id: string) => {
-    if (!confirm('Delete this investigation record?')) return;
     const { error: binErr } = await moveToBin('investigation', `Investigation — ${patient?.patient_name || ''}`, binParts.row('investigations', id));
     if (binErr) { alert(binErr); return; }
     load();
@@ -576,7 +571,6 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
   };
 
   const handleDeleteVitals = async (id: string) => {
-    if (!confirm('Delete this vitals reading?')) return;
     const { error: binErr } = await moveToBin('vitals', `Vitals — ${patient?.patient_name || ''}`, binParts.row('vitals', id));
     if (binErr) { alert(binErr); return; }
     load();

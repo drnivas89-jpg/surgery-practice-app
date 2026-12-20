@@ -1,12 +1,17 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone, Camera, CalendarClock } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, DollarSign, LogOut, Stethoscope, FileBarChart, FileText, ClipboardList, Zap, Share2, KeyRound, X, CheckCircle2, AlertCircle, BookOpen, ChevronsLeft, ChevronsRight, Menu, DatabaseBackup, Search, Trash2, WifiOff, Sun, Moon, MonitorSmartphone, Camera, CalendarClock, Mic, Sparkles, Languages } from 'lucide-react';
 import { useTheme } from '@/lib/theme';
 import { useOnline } from '@/lib/offline';
 import RecycleBinModal from './RecycleBinModal';
 import SearchPalette from './SearchPalette';
 import BackupModal from './BackupModal';
 import { maybeRunAutoBackup } from '@/lib/autoBackup';
+import { setLang, useT } from '@/lib/i18n';
+import AssistantSheet from './AssistantSheet';
+import AiSettingsModal from './AiSettingsModal';
+import UndoToast from './UndoToast';
+import { OPEN_ASSISTANT_EVENT } from '@/lib/navigation';
 
 export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos' | 'planned';
 
@@ -162,6 +167,17 @@ const ALL_ITEMS = navSections.flatMap((s) => s.items);
 
 export default function Layout({ current, onNavigate, onOpenPatient, children }: LayoutProps) {
   const { user, signOut } = useAuth();
+  const { lang, t } = useT();
+  const [showAssistant, setShowAssistant] = useState(false);
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  useEffect(() => {
+    const open = () => setShowAssistant(true);
+    window.addEventListener(OPEN_ASSISTANT_EVENT, open);
+    return () => window.removeEventListener(OPEN_ASSISTANT_EVENT, open);
+  }, []);
+  // Bumped after an Undo so the open page reloads its data.
+  const [refreshKey, setRefreshKey] = useState(0);
   const online = useOnline();
   const theme = useTheme();
   const themeLabel = theme.choice === 'system' ? 'Auto' : theme.choice === 'dark' ? 'Dark' : 'Light';
@@ -198,8 +214,15 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
   // The mobile drawer never shows the collapsed (icons-only) variant.
   const iconsOnly = collapsed && !mobileOpen;
   const navigate = (view: View) => { onNavigate(view); setMobileOpen(false); };
-  const currentLabel = ALL_ITEMS.find((i) => i.id === current)?.label || '';
+  const currentLabel = t(ALL_ITEMS.find((i) => i.id === current)?.label || '');
   const initial = (user?.email || '?').charAt(0).toUpperCase();
+
+  const tabBtn = (v: View, label: string, Icon: typeof Mic) => (
+    <button key={v} onClick={() => navigate(v)} aria-current={current === v ? 'page' : undefined}
+      className={`flex flex-col items-center justify-center gap-0.5 h-full transition ${current === v ? 'text-sky-300' : 'text-slate-400 active:text-white'}`}>
+      <Icon className="w-5 h-5" /><span className="text-[10px] font-medium truncate max-w-full px-1">{t(label)}</span>
+    </button>
+  );
 
   const sidebar = (
     <div className="keep-dark flex h-full flex-col bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-slate-300">
@@ -227,7 +250,7 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
           className={`group relative w-full flex items-center rounded-xl bg-white/5 text-sm text-slate-400 ring-1 ring-inset ring-white/10 hover:bg-white/10 hover:text-white transition ${iconsOnly ? 'justify-center py-2.5' : 'gap-2.5 px-3 py-2.5'}`}
         >
           <Search className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && <><span className="flex-1 text-left">Search…</span><kbd className="hidden lg:inline text-[10px] font-sans text-slate-500 border border-white/10 rounded px-1.5 py-0.5">Ctrl K</kbd></>}
+          {!iconsOnly && <><span className="flex-1 text-left">{t('Search…')}</span><kbd className="hidden lg:inline text-[10px] font-sans text-slate-500 border border-white/10 rounded px-1.5 py-0.5">Ctrl K</kbd></>}
           {iconsOnly && <CollapsedTooltip label="Search (Ctrl K)" />}
         </button>
       </div>
@@ -236,7 +259,7 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
         {navSections.map((section) => (
           <div key={section.title}>
             {!iconsOnly && (
-              <p className="px-3 mb-1.5 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{section.title}</p>
+              <p className="px-3 mb-1.5 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{t(section.title)}</p>
             )}
             <div className="space-y-0.5">
               {section.items.map((item) => {
@@ -246,7 +269,7 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
                   <button
                     key={item.id}
                     onClick={() => navigate(item.id)}
-                    aria-label={item.label}
+                    aria-label={t(item.label)}
                     aria-current={active ? 'page' : undefined}
                     className={`group relative w-full flex items-center rounded-xl text-sm font-medium transition ${
                       iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
@@ -257,8 +280,8 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
                     }`}
                   >
                     <Icon className={`w-[18px] h-[18px] flex-shrink-0 ${active ? 'text-sky-300' : ''}`} />
-                    {!iconsOnly && <span className="truncate">{item.label}</span>}
-                    {iconsOnly && <CollapsedTooltip label={item.label} />}
+                    {!iconsOnly && <span className="truncate">{t(item.label)}</span>}
+                    {iconsOnly && <CollapsedTooltip label={t(item.label)} />}
                   </button>
                 );
               })}
@@ -282,64 +305,88 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
           }`}
         >
           {collapsed ? <ChevronsRight className="w-4 h-4 flex-shrink-0" /> : <ChevronsLeft className="w-4 h-4 flex-shrink-0" />}
-          {!iconsOnly && <span>Collapse</span>}
+          {!iconsOnly && <span>{t('Collapse')}</span>}
           {iconsOnly && <CollapsedTooltip label="Expand sidebar" />}
         </button>
+        <div className={iconsOnly ? 'space-y-0.5' : 'grid grid-cols-4 gap-1 pt-1'}>
         <button
           onClick={() => { setShowBackup(true); setMobileOpen(false); }}
           aria-label="Backup data"
-          className={`group relative w-full flex items-center rounded-xl text-sm font-medium text-slate-400 hover:bg-white/5 hover:text-white transition ${
-            iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
           }`}
         >
           <DatabaseBackup className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && 'Backup data'}
+          {!iconsOnly && t('Backup data')}
           {iconsOnly && <CollapsedTooltip label="Backup data" />}
         </button>
         <button
           onClick={() => { setShowBin(true); setMobileOpen(false); }}
           aria-label="Recycle bin"
-          className={`group relative w-full flex items-center rounded-xl text-sm font-medium text-slate-400 hover:bg-white/5 hover:text-white transition ${
-            iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
           }`}
         >
           <Trash2 className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && 'Recycle bin'}
+          {!iconsOnly && t('Recycle bin')}
           {iconsOnly && <CollapsedTooltip label="Recycle bin" />}
+        </button>
+        <button
+          onClick={() => { setShowAiSettings(true); setMobileOpen(false); }}
+          aria-label="AI assistant"
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 flex-shrink-0" />
+          {!iconsOnly && t('AI assistant')}
+          {iconsOnly && <CollapsedTooltip label={t('AI assistant')} />}
+        </button>
+        <button
+          onClick={() => setLang(lang === 'ta' ? 'en' : 'ta')}
+          aria-label="Language"
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
+          }`}
+        >
+          <Languages className="w-4 h-4 flex-shrink-0" />
+          {!iconsOnly && (lang === 'ta' ? 'English' : 'தமிழ்')}
+          {iconsOnly && <CollapsedTooltip label={lang === 'ta' ? 'English' : 'தமிழ்'} />}
         </button>
         <button
           onClick={theme.cycle}
           aria-label={`Theme: ${themeLabel}`}
-          className={`group relative w-full flex items-center rounded-xl text-sm font-medium text-slate-400 hover:bg-white/5 hover:text-white transition ${
-            iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
           }`}
         >
           <ThemeIcon className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && `Theme: ${themeLabel}`}
+          {!iconsOnly && themeLabel}
           {iconsOnly && <CollapsedTooltip label={`Theme: ${themeLabel}`} />}
         </button>
         <button
           onClick={() => setShowChangePassword(true)}
           aria-label="Change Password"
-          className={`group relative w-full flex items-center rounded-xl text-sm font-medium text-slate-400 hover:bg-white/5 hover:text-white transition ${
-            iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-white/5 hover:text-white transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
           }`}
         >
           <KeyRound className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && 'Change Password'}
+          {!iconsOnly && t('Change Password')}
           {iconsOnly && <CollapsedTooltip label="Change Password" />}
         </button>
         <button
           onClick={signOut}
           aria-label="Sign Out"
-          className={`group relative w-full flex items-center rounded-xl text-sm font-medium text-slate-400 hover:bg-red-500/10 hover:text-red-300 transition ${
-            iconsOnly ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
+          className={`group relative w-full flex items-center rounded-xl text-sm font-medium min-w-0 text-slate-400 hover:bg-red-500/10 hover:text-red-300 transition ${
+            iconsOnly ? 'justify-center px-0 py-2.5' : 'flex-col justify-center gap-1 px-1 py-2 text-[10px] leading-tight text-center'
           }`}
         >
           <LogOut className="w-4 h-4 flex-shrink-0" />
-          {!iconsOnly && 'Sign Out'}
+          {!iconsOnly && t('Sign Out')}
           {iconsOnly && <CollapsedTooltip label="Sign Out" />}
         </button>
+        </div>
       </div>
     </div>
   );
@@ -379,21 +426,49 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
       </header>
 
       <div className={`transition-[margin] duration-300 ease-in-out ${collapsed ? 'lg:ml-[76px]' : 'lg:ml-64'}`}>
-        <main className="px-4 py-5 sm:px-6 sm:py-7 max-w-7xl mx-auto" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)' }}>
+        <main className="px-4 py-5 sm:px-6 sm:py-7 max-w-7xl mx-auto pb-28 lg:pb-8">
           {!online && (
             <div role="status" className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               <WifiOff className="w-4 h-4 mt-0.5 flex-shrink-0" />
               <span><strong>You're offline.</strong> Showing the data last loaded on this device — new changes can't be saved until you're back online.</span>
             </div>
           )}
-          {children}
+          <div key={refreshKey}>{children}</div>
         </main>
       </div>
 
       {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
       {showBackup && <BackupModal onClose={() => setShowBackup(false)} />}
       {showBin && <RecycleBinModal onClose={() => setShowBin(false)} />}
-      {showSearch && <SearchPalette onClose={() => setShowSearch(false)} onNavigate={onNavigate} onOpenPatient={onOpenPatient} />}
+      {showSearch && <SearchPalette initialQuery={searchQuery} onClose={() => { setShowSearch(false); setSearchQuery(''); }} onNavigate={onNavigate} onOpenPatient={onOpenPatient} />}
+
+      {/* Desktop: floating Speak button */}
+      <button onClick={() => setShowAssistant(true)} className="hidden lg:flex fixed bottom-6 right-6 z-30 items-center gap-2 rounded-full bg-gradient-to-r from-sky-600 to-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-sky-900/20 hover:scale-105 active:scale-95 transition">
+        <Mic className="w-4 h-4" /> {t('Speak')}
+      </button>
+
+      {/* Phone: bottom tab bar with Speak in the middle */}
+      <nav className="keep-dark lg:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur border-t border-white/10" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} aria-label="Main">
+        <div className="grid grid-cols-5 items-end h-16">
+          {([['dashboard', 'Home', LayoutDashboard], ['hospitals', 'Hospitals', Building2]] as [View, string, typeof Mic][]).map(([v, label, Icon]) => tabBtn(v, label, Icon))}
+          <div className="flex justify-center">
+            <button onClick={() => setShowAssistant(true)} className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-sky-500 to-violet-600 text-white shadow-lg shadow-sky-900/40 flex items-center justify-center active:scale-95 transition ring-4 ring-slate-900" aria-label={t('Speak')}>
+              <Mic className="w-6 h-6" />
+            </button>
+          </div>
+          {([['photos', 'Photos', Camera]] as [View, string, typeof Mic][]).map(([v, label, Icon]) => tabBtn(v, label, Icon))}
+          <button onClick={() => setMobileOpen(true)} className="flex flex-col items-center justify-center gap-0.5 h-full text-slate-400 active:text-white">
+            <Menu className="w-5 h-5" /><span className="text-[10px] font-medium">{t('More')}</span>
+          </button>
+        </div>
+      </nav>
+
+      {showAssistant && user && (
+        <AssistantSheet userId={user.id} onClose={() => setShowAssistant(false)} onNavigate={onNavigate}
+          onSearch={(q) => { setSearchQuery(q); setShowSearch(true); }} />
+      )}
+      <UndoToast onRestored={() => setRefreshKey((k) => k + 1)} />
+      {showAiSettings && user && <AiSettingsModal userId={user.id} onClose={() => setShowAiSettings(false)} />}
     </div>
   );
 }

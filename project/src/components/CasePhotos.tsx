@@ -769,7 +769,7 @@ export default function CasePhotos() {
 
       {/* Selection action bar */}
       {selected.size > 0 && (
-        <div className="fixed bottom-4 inset-x-4 lg:left-auto lg:right-8 lg:w-auto z-40 flex justify-center">
+        <div className="fixed bottom-20 lg:bottom-4 inset-x-4 lg:left-auto lg:right-36 lg:w-auto z-40 flex justify-center">
           <div className="card px-3 py-2 flex flex-wrap items-center gap-2 shadow-xl">
             <span className="text-sm font-semibold text-slate-700 px-1">{selected.size} selected</span>
             {tab === 'inbox' ? (

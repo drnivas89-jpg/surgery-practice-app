@@ -6,6 +6,7 @@ import Layout, { View } from '@/components/Layout';
 import ResetPassword from '@/components/ResetPassword';
 import NativeAppLock from '@/components/NativeAppLock';
 import EnvBanner from '@/components/EnvBanner';
+import { OPEN_ASSISTANT_EVENT, OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import { CLASS_REMINDER_ID_BASE, CLASS_REMINDER_MAX } from '@/lib/classReminders';
 import { ASSISTANT_EVENT, AssistantSession, getAssistantSession } from '@/lib/assistantMode';
 
@@ -58,6 +59,18 @@ function AppContent() {
         setView(e.notification.id === MONTHLY_SUMMARY_NOTIFICATION_ID ? 'dashboard'
           : e.notification.id >= CLASS_REMINDER_ID_BASE && e.notification.id < CLASS_REMINDER_ID_BASE + CLASS_REMINDER_MAX ? 'hospitals' : 'photos')));
     return () => { handle.then((h) => h.remove()); tap.then((h) => h.remove()).catch(() => {}); };
+  }, [session]);
+
+  // App-icon shortcuts: /?action=speak | new-patient | photos
+  useEffect(() => {
+    if (!session) return;
+    const params = new URLSearchParams(window.location.search);
+    const action = params.get('action');
+    if (!action) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (action === 'photos') setView('photos');
+    else if (action === 'new-patient') { try { sessionStorage.setItem(OPEN_NEW_PATIENT_KEY, '1'); } catch { /* storage unavailable */ } setView('hospitals'); }
+    else if (action === 'speak') window.setTimeout(() => window.dispatchEvent(new Event(OPEN_ASSISTANT_EVENT)), 300);
   }, [session]);
 
   if (loading) {

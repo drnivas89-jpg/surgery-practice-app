@@ -23,12 +23,13 @@ interface Index {
 
 const MAX_PER_GROUP = 6;
 
-export default function SearchPalette({ onClose, onNavigate, onOpenPatient }: {
+export default function SearchPalette({ onClose, onNavigate, onOpenPatient, initialQuery = '' }: {
+  initialQuery?: string;
   onClose: () => void;
   onNavigate: (view: View) => void;
   onOpenPatient: (id: string) => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [index, setIndex] = useState<Index | null>(null);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);

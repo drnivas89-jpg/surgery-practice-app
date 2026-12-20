@@ -47,7 +47,6 @@ export default function IncomeStatementPanel({ hospitals, feeTally, salaries, ex
     onChanged();
   };
   const removeTds = async (t: TdsEntry) => {
-    if (!confirm('Delete this TDS entry?')) return;
     const { error } = await moveToBin('tds', `TDS ${formatCurrency(t.amount)}`, binParts.row('tds_entries', t.id));
     if (error) { alert(error); return; }
     onChanged();

@@ -39,7 +39,6 @@ export default function ExpensesPanel({ expenses, hospitals, available, selected
   };
 
   const remove = async (x: Expense) => {
-    if (!confirm(`Delete this expense (${formatCurrency(x.amount)})? It goes to the recycle bin for 30 days.`)) return;
     const { error } = await moveToBin('expense', `Expense: ${x.category} ${formatCurrency(x.amount)}`, binParts.row('expenses', x.id));
     if (error) { alert(error); return; }
     onChanged();

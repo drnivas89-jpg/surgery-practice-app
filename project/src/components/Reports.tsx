@@ -206,7 +206,7 @@ export default function Reports() {
   };
 
   const handleDeleteDay = async (hospitalId: string, date: string) => {
-    if (!confirm(`Delete all daily-entry and attendance records for ${formatDate(date)}? This cannot be undone.`)) return;
+    if (!confirm(`Delete all daily-entry and attendance records for ${formatDate(date)}? You can undo this, or restore it from the Recycle bin for 30 days.`)) return;
     const { error: binErr } = await moveToBin('day', `${hospitals.find((h) => h.id === hospitalId)?.name || 'Hospital'} — ${formatDate(date)}`, binParts.day(hospitalId, date));
     if (binErr) { alert(binErr); return; }
     load();
