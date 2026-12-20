@@ -77,7 +77,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
       return;
     }
     await syncAutoPdo(userId, hospitalId, date, fields, isGov);
-    const hasNumbers = [op, opinion, feesGen, feesRec, procs.total].some((v) => v.trim() !== '') || notes.trim() !== '';
+    const hasNumbers = [op, opinion, feesGen, feesRec, procs.total, procs.fees].some((v) => v.trim() !== '') || notes.trim() !== '';
     if (hasNumbers) {
       const { error: entryErr } = await supabase.from('monthly_entries').upsert({
         user_id: userId,
@@ -131,7 +131,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
           <div className="grid grid-cols-2 gap-3">
             {num('ql-op', 'OP patients', op, setOp)}
             {num('ql-opinion', 'Opinions', opinion, setOpinion)}
-            {num('ql-fees-gen', 'Fees billed (₹)', feesGen, setFeesGen, '0.01')}
+            {num('ql-fees-gen', 'OP fees billed (₹)', feesGen, setFeesGen, '0.01')}
             {num('ql-fees-rec', 'Fees received (₹)', feesRec, setFeesRec, '0.01')}
           </div>
         )}

@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { Hospital } from '@/lib/types';
+import { Hospital, Patient } from '@/lib/types';
 import { generateUniquePatientId, upsertDailyEntryCount, uploadImage, ensurePresentAttendance, todayLocalDateStr } from '@/lib/helpers';
 import PrescriptionTable, { DEFAULT_PRESCRIPTION } from './PrescriptionTable';
 import PresentDutyPrompt from './PresentDutyPrompt';
@@ -15,7 +15,11 @@ interface PatientRegistrationWizardProps {
   defaultHospitalId?: string;
   onDone: () => void;
   onCancel: () => void;
+  /** Open the follow-up visit entry for an existing patient. */
+  onFollowUp?: (p: Patient) => void;
 }
+
+const formatShortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 type StepKey =
   | 'demographics' | 'diagnosis' | 'op_or_ip'
@@ -30,7 +34,7 @@ interface InvestigationDraft {
   notes: string;
 }
 
-export default function PatientRegistrationWizard({ hospitals, defaultHospitalId, onDone, onCancel }: PatientRegistrationWizardProps) {
+export default function PatientRegistrationWizard({ hospitals, defaultHospitalId, onDone, onCancel, onFollowUp }: PatientRegistrationWizardProps) {
   const { user } = useAuth();
 
   // Step 1 — demographics
@@ -39,6 +43,37 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
   const [age, setAge] = useState('');
   const [sex, setSex] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
+
+  // Patients already on record with a similar name (review patients).
+  const [matches, setMatches] = useState<Patient[]>([]);
+  // Set when "New diagnosis" was chosen for an existing patient: the new
+  // episode keeps that patient's unique ID so their history stays together.
+  const [reuseUniqueId, setReuseUniqueId] = useState<string | null>(null);
+  const [consent, setConsent] = useState(false);
+
+  useEffect(() => {
+    const q = name.trim();
+    if (reuseUniqueId || q.length < 3) { setMatches([]); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+      const { data } = await supabase.from('patients').select('*').ilike('patient_name', like)
+        .order('created_at', { ascending: false }).limit(8);
+      if (!cancelled) setMatches((data || []) as Patient[]);
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [name, reuseUniqueId]);
+
+  const startNewDiagnosis = (p: Patient) => {
+    setName(p.patient_name);
+    setAge(p.age != null ? String(p.age) : '');
+    setSex(p.sex || '');
+    setMobileNumber(p.mobile_number || '');
+    if (p.hospital_id) setHospitalId(p.hospital_id);
+    setReuseUniqueId(p.unique_id);
+    setMatches([]);
+    setStepIndex(1); // straight to Diagnosis
+  };
 
   // Step 2 — diagnosis
   const [diagnosis, setDiagnosis] = useState('');
@@ -155,7 +190,7 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
     setError(null);
 
     try {
-      const uniqueId = await generateUniquePatientId(user.id, hospitalId);
+      const uniqueId = reuseUniqueId || await generateUniquePatientId(user.id, hospitalId);
       const today = todayLocalDateStr();
 
       // Upload discharge summary + treatment photos first (if any)
@@ -190,6 +225,8 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
         treatment_photo_paths: treatmentPhotoPaths,
         follow_up_date: followUpNeeded && followUpDate ? followUpDate : null,
         minor_procedure_done: false,
+        // Only sent when ticked, so saving still works before the 20261220 migration.
+        ...(consent ? { data_consent: true } : {}),
       };
 
       const { data: newPatient, error: insertError } = await supabase
@@ -199,7 +236,9 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
         .single();
 
       if (insertError || !newPatient) {
-        setError(insertError?.message || 'Failed to save patient.');
+        setError(insertError?.message?.includes('data_consent')
+          ? 'The consent tick box needs the latest database update (20261220 migration). Untick it or run the update.'
+          : insertError?.message || 'Failed to save patient.');
         setSaving(false);
         return;
       }
@@ -293,7 +332,34 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
             </div>
             <div>
               <label htmlFor="w-name" className="block text-sm font-medium text-slate-600 mb-1.5">Patient Name *</label>
-              <input id="w-name" name="patientName" autoComplete="name" type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition" autoFocus />
+              <input id="w-name" name="patientName" autoComplete="off" type="text" value={name} onChange={(e) => { setName(e.target.value); if (reuseUniqueId) setReuseUniqueId(null); }} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition" autoFocus />
+              {reuseUniqueId && (
+                <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-2.5 py-1.5 mt-2">New diagnosis for existing patient — keeps ID <strong>{reuseUniqueId}</strong>.</p>
+              )}
+              {matches.length > 0 && (
+                <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden" role="listbox" aria-label="Patients with a similar name">
+                  <p className="text-xs font-semibold text-amber-800 px-3 pt-2.5 pb-1">Already registered? Pick the patient for a review visit.</p>
+                  <ul className="divide-y divide-amber-100">
+                    {matches.map((p) => (
+                      <li key={p.id} className="px-3 py-2.5">
+                        <p className="text-sm font-medium text-slate-800">
+                          {p.patient_name}
+                          <span className="text-slate-500 font-normal"> · {[p.age != null ? `${p.age}` : '', p.sex ? p.sex[0].toUpperCase() : ''].filter(Boolean).join('/') || '—'}</span>
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {p.diagnosis || 'No diagnosis'}{p.mobile_number ? ` · ${p.mobile_number}` : ''} · {p.unique_id} · {formatShortDate(p.created_at)}
+                        </p>
+                        <div className="flex gap-2 mt-1.5">
+                          {onFollowUp && (
+                            <button type="button" onClick={() => onFollowUp(p)} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-600 text-white hover:bg-sky-700">Follow-up</button>
+                          )}
+                          <button type="button" onClick={() => startNewDiagnosis(p)} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50">New diagnosis</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -316,6 +382,10 @@ export default function PatientRegistrationWizard({ hospitals, defaultHospitalId
               </label>
               <input id="w-mobile" name="mobileNumber" autoComplete="tel" type="tel" value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} className="w-full px-3 py-2.5 rounded-lg border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none transition" />
             </div>
+            <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 transition">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 w-4 h-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
+              <span className="text-sm text-slate-700">Patient agrees to their details being stored</span>
+            </label>
           </>
         )}
 

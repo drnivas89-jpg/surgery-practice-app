@@ -39,6 +39,7 @@ export const LEAVE_TYPE_OPTIONS: { value: LeaveTypeSlug; label: string; governme
   { value: 'casual', label: 'Casual' },
   { value: 'week_off', label: 'Week Off' },
   { value: 'medical', label: 'Medical' },
+  { value: 'el', label: 'EL (earned leave)' },
   { value: 'pdo', label: 'PDO' },
   { value: 'col', label: 'COL', governmentOnly: true },
 ];
@@ -73,7 +74,7 @@ export function attendanceToChoiceState(a: Attendance | null): AttendanceChoiceS
     return { ...base, dutyBase, dutySubtype, dutyExtra: 'extra', extraDutyDetails: raw.toLowerCase() === 'extra' ? '' : raw };
   }
 
-  const slugs: LeaveTypeSlug[] = ['casual', 'week_off', 'medical', 'pdo', 'col'];
+  const slugs: LeaveTypeSlug[] = ['casual', 'week_off', 'medical', 'el', 'pdo', 'col'];
   const leaveType = (slugs as string[]).includes(a.leave_type || '') ? (a.leave_type as LeaveTypeSlug) : '';
   return {
     ...base,

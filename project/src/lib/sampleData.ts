@@ -20,8 +20,8 @@ export async function loadSampleData(): Promise<string> {
   };
 
   const hospitals = must(await supabase.from('hospitals').insert([
-    { name: 'Government District Hospital (TEST)', is_government: true },
-    { name: 'City Care Private Hospital (TEST)' },
+    { name: 'Government District Hospital (TEST)', is_government: true, pay_salary: true, monthly_salary: 90000 },
+    { name: 'City Care Private Hospital (TEST)', pay_salary: true, pay_op_fees: true, pay_procedure_fees: true, monthly_salary: 60000, weekly_off_day: 0 },
   ]).select('id, name')) as { id: string; name: string }[];
   const [gov, pvt] = hospitals;
 

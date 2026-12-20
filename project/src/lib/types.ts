@@ -4,6 +4,15 @@ export interface Hospital {
   name: string;
   // Optional: absent until the gov-holidays migration has been applied.
   is_government?: boolean;
+  // Optional: absent until the 20261220 migration has been applied.
+  // How this hospital pays: any mix of monthly salary, OP fees and
+  // procedure fees. Government hospitals are always salary only.
+  monthly_salary?: number | null;
+  pay_salary?: boolean;
+  pay_op_fees?: boolean;
+  pay_procedure_fees?: boolean;
+  /** 0 = Sunday … 6 = Saturday. Private hospitals only; default Sunday. */
+  weekly_off_day?: number | null;
   created_at: string;
 }
 
@@ -62,7 +71,7 @@ export interface Patient {
 // saved before this convention existed may still hold legacy free text
 // (e.g. "Sick", "Earned") — classifyLeave() in hospitalSummary.ts handles
 // both via substring fallback matching.
-export type LeaveTypeSlug = 'casual' | 'week_off' | 'medical' | 'pdo' | 'col';
+export type LeaveTypeSlug = 'casual' | 'week_off' | 'medical' | 'el' | 'pdo' | 'col';
 
 export interface Attendance {
   id: string;
@@ -174,6 +183,8 @@ export interface MonthlyEntry {
   procedures_minor?: number;
   procedures_bedside?: number;
   procedures_endoscopy?: number;
+  // Optional: absent until the 20261220 migration has been applied.
+  procedure_fees?: number;
   notes: string;
   created_at: string;
   hospital?: Hospital;

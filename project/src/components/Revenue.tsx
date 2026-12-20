@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { moveToBin, binParts } from '@/lib/recycleBin';
-import { Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/lib/types';
+import { Attendance, Hospital, Patient, Payment, MonthlyEntry, RevenueTransaction } from '@/lib/types';
+import SalaryTable from './SalaryTable';
+import { payFlags } from '@/lib/salary';
+import { ColContext, EMPTY_COL_CONTEXT, fetchColContext } from '@/lib/holidays';
 import { formatCurrency, formatDate, todayLocalDateStr } from '@/lib/helpers';
 import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
 import FinancialYearSummary from './FinancialYearSummary';
@@ -17,6 +20,8 @@ export default function Revenue() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [monthlyEntries, setMonthlyEntries] = useState<MonthlyEntry[]>([]);
   const [revenueTransactions, setRevenueTransactions] = useState<RevenueTransaction[]>([]);
+  const [attendance, setAttendance] = useState<Attendance[]>([]);
+  const [colContext, setColContext] = useState<ColContext>(EMPTY_COL_CONTEXT);
   const [loading, setLoading] = useState(true);
   const [selectedHospital, setSelectedHospital] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
@@ -58,13 +63,17 @@ export default function Revenue() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const load = async () => {
-    const [{ data: h }, { data: p }, { data: pay }, { data: me }, { data: rt }] = await Promise.all([
+    const [{ data: h }, { data: p }, { data: pay }, { data: me }, { data: rt }, { data: att }] = await Promise.all([
       supabase.from('hospitals').select('*').order('name'),
       supabase.from('patients').select('*, hospital:hospitals(*)').order('created_at', { ascending: false }),
       supabase.from('payments').select('*, patient:patients(*)').order('payment_date', { ascending: false }),
       supabase.from('monthly_entries').select('*, hospital:hospitals(*)').order('month', { ascending: false }),
       supabase.from('revenue_transactions').select('*, hospital:hospitals(*)').order('entry_date', { ascending: false }),
+      // Salary needs only recent attendance (last 2 years).
+      supabase.from('attendance').select('*').gte('attendance_date', `${new Date().getFullYear() - 2}-01-01`),
     ]);
+    setAttendance(att || []);
+    fetchColContext(h || []).then(setColContext).catch(() => {});
     setHospitals(h || []);
     setPatients(p || []);
     setPayments(pay || []);
@@ -95,8 +104,8 @@ export default function Revenue() {
   // Fees are tallied per hospital per calendar month: a month's shortfall is
   // pending, a month's overpayment is excess — never netted across months.
   const feeTally = useMemo(
-    () => buildMonthlyFeeTally({ patients, payments, monthlyEntries, revenueTransactions }),
-    [patients, payments, monthlyEntries, revenueTransactions]
+    () => buildMonthlyFeeTally({ patients, payments, monthlyEntries, revenueTransactions, payFlagsById: new Map(hospitals.map((h) => [h.id, payFlags(h)])) }),
+    [patients, payments, monthlyEntries, revenueTransactions, hospitals]
   );
   const filteredTally = feeTally.filter((t) =>
     (selectedHospital === 'all' || t.hospitalId === selectedHospital) && (selectedMonth === 'all' || t.month === selectedMonth)
@@ -409,6 +418,8 @@ export default function Revenue() {
           </div>
         )}
       </div>
+
+      <SalaryTable hospitals={hospitals} attendance={attendance} holidayNameOn={colContext.holidayNameOn} selectedHospital={selectedHospital} selectedMonth={selectedMonth} />
 
       <FinancialYearSummary tally={selectedHospital === 'all' ? feeTally : feeTally.filter((t) => t.hospitalId === selectedHospital)} hospitalName={hospitalName} />
 
@@ -841,7 +852,7 @@ export default function Revenue() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="rev-entry-fees-gen" className="block text-sm font-medium text-slate-600 mb-1.5">Fees Generated</label>
+                  <label htmlFor="rev-entry-fees-gen" className="block text-sm font-medium text-slate-600 mb-1.5">OP Fees Generated</label>
                   <input
                     id="rev-entry-fees-gen"
                     name="feesGenerated"

@@ -108,7 +108,7 @@ export default function EditDayModal({ hospitalId, hospitalName, date, existingE
               <input type="number" value={opinion} onChange={(e) => setOpinion(e.target.value)} className="form-input" placeholder="0" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-600 mb-1.5">Fees Generated</label>
+              <label className="block text-sm font-medium text-slate-600 mb-1.5">OP Fees Generated</label>
               <input type="number" step="0.01" value={feesGen} onChange={(e) => setFeesGen(e.target.value)} className="form-input" placeholder="0" />
             </div>
             <div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import PatientTimeline from './PatientTimeline';
 import { moveToBin, binParts } from '@/lib/recycleBin';
 import { addPhotos, signedUrls } from '@/lib/casePhotos';
 import { stageLabel } from '@/lib/casePhotoModel';
@@ -689,6 +690,8 @@ export default function PatientDetail({ patientId, onBack, onEdit, onNewVisit }:
             </div>
             )}
           </div>
+
+          <PatientTimeline patient={patient} surgeries={surgeries} investigations={investigations} pathology={followUps} visits={followUpVisits} payments={payments} hideMoney={studyCase} />
 
           <SectionCard icon={HeartPulse} iconColor="text-rose-500" title="Vitals" onAdd={() => { resetVitalsForm(); setShowVitalsForm(true); }} addLabel="Add Reading">
             {vitals.length === 0 ? (

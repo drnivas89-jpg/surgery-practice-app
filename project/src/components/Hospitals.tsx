@@ -24,6 +24,9 @@ import MissingDaysModal from './MissingDaysModal';
 import LeaveBalance from './LeaveBalance';
 import ClassCalendar from './ClassCalendar';
 import ProcedureCountsInput from './ProcedureCountsInput';
+import HospitalPayFields from './HospitalPayFields';
+import { OPEN_NEW_PATIENT_KEY, takeNavRequest } from '@/lib/navigation';
+import { DEFAULT_PAY_FORM, PayForm, payError, payFormFromHospital, payFormPayload } from '@/lib/payForm';
 import { emptyProcedureCounts, procedureCountsPayload, validateProcedureCounts, friendlyCountError } from '@/lib/procedureCounts';
 import { useUserSettings } from '@/lib/leaveBalance';
 
@@ -49,6 +52,8 @@ export default function Hospitals() {
   const [showAttendance, setShowAttendance] = useState(false);
   const [name, setName] = useState('');
   const [isGovernment, setIsGovernment] = useState(false);
+  const [payForm, setPayForm] = useState<PayForm>(DEFAULT_PAY_FORM);
+  const [payEdit, setPayEdit] = useState<{ hospital: Hospital; form: PayForm; error: string | null } | null>(null);
   const [showMissing, setShowMissing] = useState(false);
   const [holidays, setHolidays] = useState<GovHoliday[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +161,10 @@ export default function Hospitals() {
   };
 
   useEffect(() => { load(); }, []);
+  // Dashboard "New patient" opens the registration form straight away.
+  useEffect(() => {
+    if (takeNavRequest(OPEN_NEW_PATIENT_KEY)) { setEditingPatient(null); setEntryHospitalId(''); setShowPatientForm(true); }
+  }, []);
 
   const resetEntryForm = () => {
     setEditingId(null);
@@ -169,10 +178,13 @@ export default function Hospitals() {
     e.preventDefault();
     setError(null);
     if (!name.trim()) return;
-    const { error } = await supabase.from('hospitals').insert(isGovernment ? { name: name.trim(), is_government: true } : { name: name.trim() });
-    if (error) { setError(error.message.includes('is_government') ? 'Government hospitals need the database update first — see the setup instructions.' : error.message); return; }
+    const base = isGovernment ? { name: name.trim(), is_government: true } : { name: name.trim() };
+    const payChanged = isGovernment || JSON.stringify(payForm) !== JSON.stringify(DEFAULT_PAY_FORM);
+    const { error } = await supabase.from('hospitals').insert(payChanged ? { ...base, ...payFormPayload(payForm, isGovernment) } : base);
+    if (error) { setError(error.message.includes('is_government') ? 'Government hospitals need the database update first — see the setup instructions.' : payError(error.message)); return; }
     setName('');
     setIsGovernment(false);
+    setPayForm(DEFAULT_PAY_FORM);
     setShowAdd(false);
     load();
   };
@@ -180,6 +192,15 @@ export default function Hospitals() {
   const toggleGovernment = async (h: Hospital) => {
     const { error } = await supabase.from('hospitals').update({ is_government: !h.is_government }).eq('id', h.id);
     if (error) { alert(error.message.includes('is_government') ? 'Run the database update in Supabase first to enable government hospitals.' : error.message); return; }
+    load();
+  };
+
+  const savePay = async () => {
+    if (!payEdit) return;
+    const h = payEdit.hospital;
+    const { error } = await supabase.from('hospitals').update(payFormPayload(payEdit.form, !!h.is_government)).eq('id', h.id);
+    if (error) { setPayEdit({ ...payEdit, error: payError(error.message) }); return; }
+    setPayEdit(null);
     load();
   };
 
@@ -421,6 +442,7 @@ export default function Hospitals() {
             load();
           }}
           onCancel={() => setShowPatientForm(false)}
+          onFollowUp={(p) => setEditingPatient(p)}
         />
       );
     }
@@ -737,6 +759,13 @@ export default function Hospitals() {
                       {hs.hospital.is_government ? 'Govt' : 'Private'}
                     </button>
                     <button
+                      onClick={() => setPayEdit({ hospital: hs.hospital, form: payFormFromHospital(hs.hospital), error: null })}
+                      className="text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-50 text-sky-700 hover:bg-sky-100 transition"
+                      title="How this hospital pays you"
+                    >
+                      Pay
+                    </button>
+                    <button
                       onClick={() => handleDeleteHospital(hs.hospital.id)}
                       className="opacity-0 group-hover:opacity-100 p-1 text-slate-300 hover:text-red-500 transition"
                       title="Delete hospital"
@@ -870,11 +899,22 @@ export default function Hospitals() {
                 <span className="block text-xs text-slate-400 mt-0.5">Duty here on a government holiday (incl. second Saturdays) earns COL automatically.</span>
               </span>
             </label>
+            <HospitalPayFields idPrefix="add-hosp" value={payForm} onChange={setPayForm} isGovernment={isGovernment} />
             {error && <p className="text-sm text-red-600">{error}</p>}
             <button type="submit" className="w-full py-2.5 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition">
               Add Hospital
             </button>
           </form>
+        </Modal>
+      )}
+
+      {payEdit && (
+        <Modal title={`Pay — ${payEdit.hospital.name}`} onClose={() => setPayEdit(null)}>
+          <div className="space-y-4">
+            <HospitalPayFields idPrefix="edit-hosp" value={payEdit.form} onChange={(form) => setPayEdit({ ...payEdit, form })} isGovernment={!!payEdit.hospital.is_government} />
+            {payEdit.error && <p className="text-sm text-red-600">{payEdit.error}</p>}
+            <button onClick={savePay} className="w-full py-2.5 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition">Save</button>
+          </div>
         </Modal>
       )}
 
@@ -921,7 +961,7 @@ export default function Hospitals() {
                 <p className="text-xs text-slate-400 mt-1">Opinion / consult-only visits. IP admissions are now tracked via structured OP/IP Patient Entry above.</p>
               </div>
               <div>
-                <label htmlFor="entry-fees-gen" className="block text-sm font-medium text-slate-600 mb-1.5">Fees Generated (INR)</label>
+                <label htmlFor="entry-fees-gen" className="block text-sm font-medium text-slate-600 mb-1.5">OP Fees Generated (INR)</label>
                 <input id="entry-fees-gen" name="feesGenerated" type="number" step="0.01" value={eFeesGen} onChange={(e) => setEFeesGen(e.target.value)} className="form-input" placeholder="0" />
               </div>
               <div>

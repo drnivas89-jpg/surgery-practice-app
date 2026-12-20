@@ -14,7 +14,11 @@ import { buildHospitalSummaries, SURGERY_CATEGORIES, LEAVE_BREAKDOWN_KEYS, Leave
 import { View } from './Layout';
 import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal';
 import { scheduleReviewReminder } from '@/lib/native';
+import { useUserSettings } from '@/lib/leaveBalance';
+import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
+import DashboardHospitalCards from './DashboardHospitalCards';
 import {
+  UserPlus,
   Calendar, AlertTriangle, Zap, IndianRupee, Users, Activity, GraduationCap, ChevronLeft, ChevronRight, ArrowRight, Plane,
   PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, Camera, PenLine,
 } from 'lucide-react';
@@ -64,6 +68,7 @@ const greeting = () => {
 // Reports pages.
 export default function Dashboard({ onNavigate }: DashboardProps) {
   const { user } = useAuth();
+  const { settings: userSettings } = useUserSettings();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -139,6 +144,12 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     rangeStart: monthStart, rangeEnd: monthEnd, todayStr, colContext,
   }).filter((hs) => hs.hasActivity);
 
+  const yearSummary = useMemo(() => buildHospitalSummaries({
+    hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance,
+    rangeStart: `${now.getFullYear()}-01-01`, rangeEnd: `${now.getFullYear()}-12-31`, todayStr, colContext,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }).filter((hs) => hs.hasActivity), [hospitals, patients, payments, surgeries, monthlyEntries, revenueTransactions, attendance, todayStr, colContext]);
+
   const globalCensus = hospitalSummary.reduce((acc, hs) => ({
     op: acc.op + hs.opCount, ip: acc.ip + hs.ipCount, opinion: acc.opinion + hs.opinionCount,
   }), { op: 0, ip: 0, opinion: 0 });
@@ -149,7 +160,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const globalLeave: LeaveBreakdown = hospitalSummary.reduce((acc, hs) => {
     LEAVE_BREAKDOWN_KEYS.forEach((k) => { acc[k.key] += hs.leaveBreakdown[k.key]; });
     return acc;
-  }, { cl: 0, weekOff: 0, medical: 0, pdo: 0, col: 0, other: 0 } as LeaveBreakdown);
+  }, { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, other: 0 } as LeaveBreakdown);
   const totalLeave = LEAVE_BREAKDOWN_KEYS.reduce((s, k) => s + globalLeave[k.key], 0);
 
   const globalFees = hospitalSummary.reduce((acc, hs) => ({
@@ -249,6 +260,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             <PenLine className="w-4 h-4" /> Log the day
           </button>
         )}
+        {hospitals.length > 0 && (
+          <button
+            onClick={() => { try { sessionStorage.setItem(OPEN_NEW_PATIENT_KEY, '1'); } catch { /* storage unavailable */ } onNavigate('hospitals'); }}
+            className="relative mt-4 ml-2 inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/40 hover:bg-white/25 transition"
+          >
+            <UserPlus className="w-4 h-4" /> New patient
+          </button>
+        )}
       </div>
 
       {alerts.length > 0 && (
@@ -338,6 +357,15 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           <p className="text-[11px] text-slate-400 mt-2">Tallied month by month</p>
         </SummaryCard>
       </div>
+
+      <DashboardHospitalCards
+        month={hospitalSummary}
+        year={yearSummary}
+        quotas={userSettings.leaveQuotas}
+        monthLabel={now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
+        yearLabel={`Year ${now.getFullYear()}`}
+        onOpen={onNavigate}
+      />
 
       {globalFees.pending > 0 && (
         <div className="rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 p-4 flex items-center gap-3 flex-wrap">

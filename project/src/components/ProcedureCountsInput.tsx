@@ -53,7 +53,7 @@ export default function ProcedureCountsInput({ value, onChange, idPrefix, hospit
     // filled, keep it in step with the total.
     const filled = PROCEDURE_COUNT_FIELDS.filter(({ key }) => value.split[key].trim() !== '');
     const split = filled.length === 1 && n > 0 ? { ...value.split, [filled[0].key]: String(n) } : value.split;
-    onChange({ total: t, split });
+    onChange({ ...value, total: t, split });
   };
 
   return (
@@ -95,6 +95,17 @@ export default function ProcedureCountsInput({ value, onChange, idPrefix, hospit
           <p className={`text-xs mt-1.5 ${assigned === total ? 'text-emerald-600' : 'text-amber-600'}`}>
             {assigned === total ? `All ${total} procedure${total === 1 ? '' : 's'} assigned.` : `${assigned} of ${total} assigned — split the total across the boxes.`}
           </p>
+        </div>
+      )}
+      {(caseTotal > 0 || total > 0 || value.fees) && (
+        <div>
+          <label htmlFor={`${idPrefix}-proc-fees`} className="block text-sm font-medium text-slate-600 mb-1.5">Procedure fees (INR)</label>
+          <input
+            id={`${idPrefix}-proc-fees`} type="number" inputMode="decimal" min="0" step="0.01"
+            value={value.fees} onChange={(e) => onChange({ ...value, fees: e.target.value })}
+            className="form-input" placeholder="0"
+          />
+          <p className="text-xs text-slate-400 mt-1">Kept apart from OP fees, so each hospital's pay type is counted correctly.</p>
         </div>
       )}
       {(caseTotal > 0 || total > 0) && (

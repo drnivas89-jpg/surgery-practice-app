@@ -4,7 +4,7 @@ import {
 } from './procedureCounts';
 
 const form = (total: string, major = '', minor = '', bedside = '', endo = ''): ProcedureCountsForm => ({
-  total, split: { procedures_major: major, procedures_minor: minor, procedures_bedside: bedside, procedures_endoscopy: endo },
+  total, split: { procedures_major: major, procedures_minor: minor, procedures_bedside: bedside, procedures_endoscopy: endo }, fees: '',
 });
 
 describe('daily procedure numbers', () => {

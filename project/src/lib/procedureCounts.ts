@@ -10,12 +10,16 @@ export const PROCEDURE_COUNT_FIELDS = [
 ] as const;
 
 export type ProcedureCountKey = (typeof PROCEDURE_COUNT_FIELDS)[number]['key'];
-export type ProcedureCountRow = Partial<Record<ProcedureCountKey, number | null>>;
+export type ProcedureCountRow = Partial<Record<ProcedureCountKey, number | null>> & { procedure_fees?: number | null };
 
 /** Form state: everything as typed text so empty boxes stay empty. */
 export interface ProcedureCountsForm {
   total: string;
   split: Record<ProcedureCountKey, string>;
+  /** Fees for the day's procedures (INR), kept apart from OP fees. */
+  fees: string;
+  /** The saved entry already had procedure fees (so clearing the box saves 0). */
+  hadFees?: boolean;
 }
 
 const num = (s: string) => {
@@ -24,7 +28,7 @@ const num = (s: string) => {
 };
 
 export function emptyProcedureCounts(): ProcedureCountsForm {
-  return { total: '', split: { procedures_major: '', procedures_minor: '', procedures_bedside: '', procedures_endoscopy: '' } };
+  return { total: '', split: { procedures_major: '', procedures_minor: '', procedures_bedside: '', procedures_endoscopy: '' }, fees: '' };
 }
 
 /** Pre-fill the form from a saved entry (total = sum of the split). */
@@ -38,6 +42,7 @@ export function procedureCountsFromEntry(entry: ProcedureCountRow | null | undef
     total += v;
   }
   if (total > 0) form.total = String(total);
+  if ((entry.procedure_fees || 0) > 0) { form.fees = String(entry.procedure_fees); form.hadFees = true; }
   return form;
 }
 
@@ -59,8 +64,14 @@ export function validateProcedureCounts(f: ProcedureCountsForm): string | null {
  * had counts, so saving still works on a database without the new columns.
  */
 export function procedureCountsPayload(f: ProcedureCountsForm, hadCounts: boolean): ProcedureCountRow {
-  if (num(f.total) === 0 && assignedCount(f) === 0 && !hadCounts) return {};
-  return Object.fromEntries(PROCEDURE_COUNT_FIELDS.map(({ key }) => [key, num(f.split[key])])) as ProcedureCountRow;
+  const fees = parseFloat(f.fees) || 0;
+  const row: ProcedureCountRow = {};
+  if (num(f.total) > 0 || assignedCount(f) > 0 || hadCounts) {
+    Object.assign(row, Object.fromEntries(PROCEDURE_COUNT_FIELDS.map(({ key }) => [key, num(f.split[key])])));
+  }
+  // Only sent when used, so saving still works before the 20261220 migration.
+  if (fees > 0 || f.hadFees) row.procedure_fees = Math.max(0, fees);
+  return row;
 }
 
 export const entryHasCountColumns = (entry: object | null | undefined) => !!entry && 'procedures_major' in entry;
@@ -78,7 +89,9 @@ export function procedureSummary(entry: ProcedureCountRow | null | undefined): s
 
 /** Turn the "column does not exist" error into an instruction. */
 export const friendlyCountError = (message: string) =>
-  message.includes('procedures_')
+  message.includes('procedure_fees')
+    ? 'Procedure fees need the latest database update (20261220 migration). Clear the procedure fees or run the update.'
+    : message.includes('procedures_')
     ? 'Procedure numbers need the latest database update (20261127 migration). Clear the procedure numbers or run the update.'
     : message;
 

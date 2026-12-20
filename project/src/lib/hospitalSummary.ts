@@ -2,7 +2,8 @@ import { Attendance, Hospital, MonthlyEntry, Patient, Payment, RevenueTransactio
 import { getColSummary } from './col';
 import { ColContext, EMPTY_COL_CONTEXT } from './holidays';
 import { dutyKindOf, dutyLabel, is24HourDuty } from './attendance';
-import { buildMonthlyFeeTally, sumFeeTally } from './fees';
+import { buildMonthlyFeeTally, isProcedurePatient, sumFeeTally } from './fees';
+import { monthSalary, payFlags, PayFlags, weeklyOffDay } from './salary';
 import { combinedSummary, combineProcedures } from './procedureCounts';
 
 export const SURGERY_CATEGORIES = ['Major', 'Minor', 'Bedside', 'Endoscopy', 'Others'] as const;
@@ -24,12 +25,13 @@ function emptyCategoryCounts(): Record<SurgeryCategory, number> {
   return SURGERY_CATEGORIES.reduce((acc, c) => ({ ...acc, [c]: 0 }), {} as Record<SurgeryCategory, number>);
 }
 
-export interface LeaveBreakdown { cl: number; weekOff: number; medical: number; pdo: number; col: number; other: number; }
+export interface LeaveBreakdown { cl: number; weekOff: number; medical: number; el: number; pdo: number; col: number; other: number; }
 
 export const LEAVE_BREAKDOWN_KEYS: { key: keyof LeaveBreakdown; label: string }[] = [
   { key: 'cl', label: 'CL' },
   { key: 'weekOff', label: 'Week Off' },
   { key: 'medical', label: 'Medical' },
+  { key: 'el', label: 'EL' },
   { key: 'pdo', label: 'PDO' },
   { key: 'col', label: 'COL' },
   { key: 'other', label: 'Other' },
@@ -47,6 +49,7 @@ export function classifyLeave(a: Attendance): keyof LeaveBreakdown {
   if (t === 'casual' || t.includes('casual')) return 'cl';
   if (t === 'week_off' || t.includes('week off') || t.includes('weekoff') || t.includes('week-off')) return 'weekOff';
   if (t === 'medical' || t.includes('medical') || t.includes('sick')) return 'medical';
+  if (t === 'el' || t.includes('earned')) return 'el';
   if (t === 'pdo') return 'pdo';
   return 'other';
 }
@@ -86,6 +89,11 @@ export interface HospitalSummary {
   surgeriesCount: number;
   surgeryCategories: Record<SurgeryCategory, number>;
   feesGenerated: number; feesReceived: number;
+  /** Salary earned for the months in the range (0 when the hospital doesn't pay a salary). */
+  salary: number;
+  /** salary + fees generated */
+  revenue: number;
+  payFlags: PayFlags;
   // Tallied per calendar month, all months up to today: month shortfalls
   // add to pending, month overpayments add to excess — never netted.
   overallPending: number; overallExcess: number;
@@ -150,7 +158,19 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
   const { hospitals, patients, payments, surgeries, monthlyEntries, attendance, rangeStart, rangeEnd, todayStr } = params;
   const revenueTransactions = params.revenueTransactions || [];
   const colContext = params.colContext || EMPTY_COL_CONTEXT;
-  const feeTally = buildMonthlyFeeTally({ patients, payments, monthlyEntries, revenueTransactions, upTo: todayStr });
+  const payFlagsById = new Map(hospitals.map((h) => [h.id, payFlags(h)]));
+  const feeTally = buildMonthlyFeeTally({ patients, payments, monthlyEntries, revenueTransactions, upTo: todayStr, payFlagsById });
+  // Months touched by the range, for salary (each month counted whole).
+  const rangeMonths: string[] = [];
+  {
+    const last = (rangeEnd < todayStr ? rangeEnd : todayStr).substring(0, 7);
+    let [y, m] = rangeStart.substring(0, 7).split('-').map(Number);
+    const [ly, lm] = last.split('-').map(Number);
+    while ((y < ly || (y === ly && m <= lm)) && rangeMonths.length < 240) {
+      rangeMonths.push(`${y}-${String(m).padStart(2, '0')}`);
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  }
 
   const patientById = new Map(patients.map((p) => [p.id, p]));
 
@@ -200,14 +220,24 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
     });
     const procedureTotal = Object.values(surgeryCategories).reduce((s, v) => s + v, 0);
 
+    // Only the fee types this hospital pays count (government: salary only).
+    const flags = payFlagsById.get(h.id)!;
+    const opF = (v: number) => (flags.opFees ? v : 0);
+    const procF = (v: number) => (flags.procedureFees ? v : 0);
+    const recF = (v: number) => (flags.opFees || flags.procedureFees ? v : 0);
+    const patientFee = (p: Patient) => (isProcedurePatient(p) ? procF(p.fees || 0) : opF(p.fees || 0));
+    const entryGenerated = (me: MonthlyEntry | null) => (me ? opF(me.fees_generated || 0) + procF(me.procedure_fees || 0) : 0);
     const feesGenerated =
-      hospPatients.reduce((s, p) => s + (p.fees || 0), 0) +
-      hospEntries.reduce((s, me) => s + me.fees_generated, 0) +
-      hospRevenueTxns.reduce((s, rt) => s + rt.amount_generated, 0);
-    const feesReceived =
+      hospPatients.reduce((s, p) => s + patientFee(p), 0) +
+      hospEntries.reduce((s, me) => s + entryGenerated(me), 0) +
+      hospRevenueTxns.reduce((s, rt) => s + opF(rt.amount_generated), 0);
+    const feesReceived = recF(
       hospPayments.reduce((s, p) => s + p.amount, 0) +
       hospEntries.reduce((s, me) => s + me.fees_received, 0) +
-      hospRevenueTxns.reduce((s, rt) => s + rt.amount_received, 0);
+      hospRevenueTxns.reduce((s, rt) => s + rt.amount_received, 0));
+    const salary = flags.salary
+      ? rangeMonths.reduce((s, mo) => s + monthSalary(h, mo, attendance, colContext.holidayNameOn).earned, 0)
+      : 0;
 
     // Pending/excess are all-time-to-date, not limited to the selected range
     // — an outstanding balance doesn't reset when you change the filter.
@@ -221,7 +251,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
     const leaves = hospAtt.filter((a) => a.status === 'leave');
     const extraDuties = hospAtt.filter((a) => a.status === 'extra_duty');
 
-    const leaveBreakdown: LeaveBreakdown = { cl: 0, weekOff: 0, medical: 0, pdo: 0, col: 0, other: 0 };
+    const leaveBreakdown: LeaveBreakdown = { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, other: 0 };
     leaves.forEach((l) => { leaveBreakdown[classifyLeave(l)]++; });
 
     // COL is a running balance, not reset by the range filter — scoped to
@@ -251,7 +281,9 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
         const attRow = d.attendance[0] || null;
         const attendanceStatusLabel = attRow ? attendanceLabel(attRow) : null;
         const colReason = attRow && dutyKindOf(attRow) === 'col' ? attRow.col_reason : null;
-        const holidayName = isGovernment ? colContext.holidayNameOn(d.date) : null;
+        const holidayName = isGovernment
+          ? colContext.holidayNameOn(d.date)
+          : new Date(`${d.date}T00:00:00Z`).getUTCDay() === weeklyOffDay(h) ? 'Weekly off' : null;
         const dayOp = (d.entry?.op_patients || 0) + d.revenueTxns.reduce((s, rt) => s + rt.op_count, 0);
         const dayIp = d.patients.filter((p) => p.patient_type === 'ip').length + d.revenueTxns.reduce((s, rt) => s + rt.ip_count, 0);
         const dayOpinion = (d.entry?.opinion_patients || 0) + d.revenueTxns.reduce((s, rt) => s + rt.opinion_count, 0);
@@ -259,10 +291,10 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
         d.surgeries.forEach((s) => { const c = categorizeSurgery(s); caseCats[c] = (caseCats[c] || 0) + 1; });
         const dayProcedures = combineProcedures(caseCats, d.entry);
         const daySurgeries = dayProcedures.total;
-        const dayFeesGenerated = (d.entry?.fees_generated || 0) + d.patients.reduce((s, p) => s + (p.fees || 0), 0)
-          + d.revenueTxns.reduce((s, rt) => s + rt.amount_generated, 0);
-        const dayFeesReceived = (d.entry?.fees_received || 0) + d.payments.reduce((s, p) => s + p.amount, 0)
-          + d.revenueTxns.reduce((s, rt) => s + rt.amount_received, 0);
+        const dayFeesGenerated = entryGenerated(d.entry) + d.patients.reduce((s, p) => s + patientFee(p), 0)
+          + d.revenueTxns.reduce((s, rt) => s + opF(rt.amount_generated), 0);
+        const dayFeesReceived = recF((d.entry?.fees_received || 0) + d.payments.reduce((s, p) => s + p.amount, 0)
+          + d.revenueTxns.reduce((s, rt) => s + rt.amount_received, 0));
         const hasAnyRecord = d.attendance.length > 0 || !!d.entry || d.patients.length > 0 || d.surgeries.length > 0 || d.payments.length > 0 || d.revenueTxns.length > 0;
         const isZeroActivity = attendanceStatusLabel === 'Duty' && dayOp === 0 && dayIp === 0 && dayOpinion === 0 && daySurgeries === 0;
         return {
@@ -292,7 +324,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
       opCount, ipCount, opinionCount,
       surgeriesCount: procedureTotal,
       surgeryCategories,
-      feesGenerated, feesReceived, overallPending, overallExcess,
+      feesGenerated, feesReceived, salary, revenue: salary + feesGenerated, payFlags: flags, overallPending, overallExcess,
       present,
       dutyCount: duties.length,
       dutyDates: duties.map((d) => d.attendance_date),
@@ -305,7 +337,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
       missingEntryDates,
       days,
       hasActivity:
-        opCount > 0 || ipCount > 0 || opinionCount > 0 || procedureTotal > 0 || feesGenerated > 0 ||
+        opCount > 0 || ipCount > 0 || opinionCount > 0 || procedureTotal > 0 || feesGenerated > 0 || salary > 0 ||
         present > 0 || leaves.length > 0 || extraDuties.length > 0 || overallPending > 0 || overallExcess > 0,
     };
   });
