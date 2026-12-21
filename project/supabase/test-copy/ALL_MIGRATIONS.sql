@@ -1929,3 +1929,15 @@ CREATE INDEX IF NOT EXISTS idx_planned_surgeries_date ON planned_surgeries(user_
 ALTER TABLE surgeries ADD COLUMN IF NOT EXISTS implant_brand text;
 ALTER TABLE surgeries ADD COLUMN IF NOT EXISTS implant_size text;
 ALTER TABLE surgeries ADD COLUMN IF NOT EXISTS implant_batch text;
+
+
+-- ===== 20261221000001_case_photo_hash.sql =====
+/*
+  # Case photo fingerprint (21 Dec 2026)
+
+  case_photos.content_hash: SHA-256 of the original file, so the same picture
+  is never uploaded twice (re-import from the gallery folder, shared again…).
+*/
+
+ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS content_hash text;
+CREATE INDEX IF NOT EXISTS idx_case_photos_user_hash ON case_photos(user_id, content_hash);

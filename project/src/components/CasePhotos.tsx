@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, Camera, LayoutGrid, List, MoreVertical, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Camera, CheckSquare, Copy, LayoutGrid, List, MoreVertical, Check, Clock, Cloud, FolderOpen, ImagePlus, Inbox, Loader2, MoveDown, Search, Share2, ShieldCheck, Tag, Pencil, Trash2, Undo2, UserRoundCog, X, ZoomIn } from 'lucide-react';
 import { startAssistantMode } from '@/lib/assistantMode';
 import { drawRotated, loadBitmap } from '@/lib/photoRender';
 import CloudStorage from './CloudStorage';
@@ -8,7 +8,7 @@ import { providerInfo } from '@/lib/cloud/providers';
 import { CLOUD_EVENT, loadConnections, ProviderKind } from '@/lib/cloud/store';
 import { useAuth } from '@/lib/auth';
 import {
-  addPhotos, CasePhoto, CaseSurgery, clearDeviceUris, discardPhotos, flushQueue, listQueued, loadCasePhotos, QUEUE_EVENT, shareDeidentified, signedUrls, updatePhotos,
+  addPhotos, CasePhoto, CaseSurgery, clearDeviceUris, discardPhotos, findDuplicates, removeApprovedCopies, readDismissed, rememberDismissed, flushQueue, listQueued, loadCasePhotos, QUEUE_EVENT, shareDeidentified, signedUrls, updatePhotos,
 } from '@/lib/casePhotos';
 import { ClinicalPhotos, GALLERY_FOLDER, isNativeApp, nativeFile, scheduleReviewReminder, SHARED_EVENT } from '@/lib/native';
 import { caseFolderName, caseNumbers, groupPhotos, stageLabel, suggestCases } from '@/lib/casePhotoModel';
@@ -42,8 +42,9 @@ export default function CasePhotos() {
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [queued, setQueued] = useState(0);
   const refreshQueued = useCallback(() => { if (user) listQueued(user.id).then((q) => setQueued(q.length)); }, [user]);
-  const reportQueue = (r: { waiting: number; error: string | null }) => {
+  const reportQueue = (r: { waiting: number; error: string | null; skipped?: number }) => {
     if (r.waiting > 0 && r.error && r.error !== 'offline' && !/fetch|network/i.test(r.error)) setError(r.error);
+    if (r.skipped) setNotice(`Skipped ${r.skipped} photo${r.skipped === 1 ? '' : 's'} already in the app — the same picture is never added twice.`);
     refreshQueued();
   };
   // Upload anything captured while offline as soon as the connection returns.
@@ -99,11 +100,13 @@ export default function CasePhotos() {
     try {
       const r = await addPhotos(user.id, files, { source: 'upload', deviceUris: uris, onProgress: (done, total) => setUploading({ done, total }) });
       reportQueue(r);
+      setUploading(null);
+      return r.added;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
     setUploading(null);
-    return files.length;
+    return 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -113,11 +116,13 @@ export default function CasePhotos() {
     try {
       const { items } = await ClinicalPhotos.listFolder({ folder: GALLERY_FOLDER });
       const { photos: current } = await loadCasePhotos();
-      const known = new Set(current.map((p) => p.device_uri).filter(Boolean));
+      const queuedNow = user ? await listQueued(user.id) : [];
+      const dismissed = user ? readDismissed(user.id).uris : new Set<string>();
+      const known = new Set([...current.map((p) => p.device_uri), ...queuedNow.map((q) => q.deviceUri), ...dismissed].filter(Boolean));
       const fresh = items.filter((it) => !known.has(it.uri));
       if (fresh.length) {
         const n = await importNative(fresh, true);
-        setNotice(`Imported ${n} photo${n === 1 ? '' : 's'} from “${GALLERY_FOLDER}”. Gallery photos may already be backed up to Google Photos — the in-app Camera avoids that.`);
+        if (n) setNotice(`Imported ${n} photo${n === 1 ? '' : 's'} from “${GALLERY_FOLDER}”. Gallery photos may already be backed up to Google Photos — the in-app Camera avoids that.`);
         setTab('inbox');
         await load();
       } else if (manual) {
@@ -128,18 +133,25 @@ export default function CasePhotos() {
     } finally {
       importing.current = false;
     }
-  }, [native, importNative, load]);
+  }, [native, importNative, load, user]);
 
+  const sharing = useRef(false);
   const importShared = useCallback(async () => {
-    if (!native) return;
+    // One at a time: a second call while the first runs would add the same shared photos again.
+    if (!native || sharing.current) return;
+    sharing.current = true;
+    try {
     const { items } = await ClinicalPhotos.getSharedImages();
     if (!items.length) return;
     await ClinicalPhotos.clearShared().catch(() => {});
     // Shared copies are temporary files, not gallery items: nothing to delete later.
     const n = await importNative(items, false);
-    setNotice(`Added ${n} shared photo${n === 1 ? '' : 's'}. WhatsApp removes the capture time, so choose the case for them below.`);
+    if (n) setNotice(`Added ${n} shared photo${n === 1 ? '' : 's'}${n < items.length ? ` (${items.length - n} already in the app, skipped)` : ''}. WhatsApp removes the capture time, so choose the case for them below.`);
     setTab('inbox');
     await load();
+    } finally {
+      sharing.current = false;
+    }
   }, [native, importNative, load]);
 
   useEffect(() => {
@@ -313,16 +325,42 @@ export default function CasePhotos() {
     return run(updatePhotos([...new Set(all)], { group_hint: hint }));
   };
   const moveTo = (targetKey: string) => moveIds([...selected], targetKey);
-  const discard = () => {
-    const list = inbox.filter((p) => selected.has(p.id));
-    if (list.length && confirm(`Delete ${list.length} photo(s) permanently?`)) run(discardPhotos(list));
+  /** Delete Inbox photos without using them — also from the phone gallery (Android asks to confirm), and never re-import them. */
+  const discardList = async (list: CasePhoto[]) => {
+    if (!list.length || !user) return;
+    const onPhone = native ? list.filter((p) => p.device_uri) : [];
+    const msg = `Delete ${list.length} photo${list.length === 1 ? '' : 's'}?${onPhone.length ? ` ${onPhone.length === list.length ? 'They are' : `${onPhone.length} are`} also deleted from your phone gallery — Android will ask you to allow it.` : ''}`;
+    if (!confirm(msg)) return;
+    rememberDismissed(user.id, list);
+    if (onPhone.length) {
+      try { await ClinicalPhotos.deleteImages({ uris: onPhone.map((p) => p.device_uri!) }); } catch { /* declined: kept on the phone, but not re-imported */ }
+    }
+    await run(discardPhotos(list));
+    if (openFolder && !groups.find((g) => g.key === openFolder)?.photos.some((p) => !list.includes(p))) setOpenFolder(null);
   };
-  const removeOne = (p: CasePhoto) => {
-    if (confirm('Remove this photo? It is deleted permanently.')) run(discardPhotos([p]));
+  const discard = () => discardList(inbox.filter((p) => selected.has(p.id)));
+  const removeOne = (p: CasePhoto) => discardList([p]);
+
+  // Clean up copies of the same picture uploaded more than once.
+  const [dupBusy, setDupBusy] = useState<string | null>(null);
+  const removeDuplicates = async () => {
+    setDupBusy('Checking…');
+    try {
+      const extra = await findDuplicates(photos, urls, (d, t) => setDupBusy(`Checking ${d}/${t}…`));
+      setDupBusy(null);
+      if (!extra.length) { setNotice('No duplicate photos found.'); return; }
+      if (!confirm(`Found ${extra.length} extra cop${extra.length === 1 ? 'y' : 'ies'} of the same picture. Delete the extra copies? One of each is kept.`)) return;
+      const err = await removeApprovedCopies(extra.filter((p) => p.status === 'approved'));
+      if (err) setError(err);
+      await run(discardPhotos(extra.filter((p) => p.status !== 'approved')));
+      setNotice(`Removed ${extra.length} duplicate photo${extra.length === 1 ? '' : 's'}.`);
+    } finally {
+      setDupBusy(null);
+    }
   };
 
-  // "Move to another group" for one photo.
-  const [moveMenu, setMoveMenu] = useState<CasePhoto | null>(null);
+  // "Move to another group" for one or several photos.
+  const [moveMenu, setMoveMenu] = useState<{ ids: string[] } | null>(null);
 
   // "Add photos" straight into an Inbox group, or into a case.
   const addInput = useRef<HTMLInputElement>(null);
@@ -393,7 +431,7 @@ export default function CasePhotos() {
         {opts.caption && <span className="pointer-events-none absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] px-1.5 py-0.5 truncate">{opts.caption}</span>}
         {opts.inboxTools && (
           <div className="absolute bottom-1.5 inset-x-1.5 flex justify-between">
-            <button type="button" onClick={() => setMoveMenu(p)} className="w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75" aria-label="Move to another group" title="Move to another group">
+            <button type="button" onClick={() => setMoveMenu({ ids: [p.id] })} className="w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/75" aria-label="Move to another group" title="Move to another group">
               <ArrowLeftRight className="w-3.5 h-3.5" />
             </button>
             <button type="button" onClick={() => removeOne(p)} className="w-7 h-7 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-rose-600" aria-label="Remove photo" title="Remove photo">
@@ -438,13 +476,19 @@ export default function CasePhotos() {
     );
   };
 
-  const photoTile = (p: CasePhoto, path: string | null, onOpen: () => void, onMenu: () => void, caption?: string) => {
+  const photoTile = (p: CasePhoto, path: string | null, onOpen: () => void, onMenu: () => void, caption?: string, isSelected = false) => {
     const handlers = press(onMenu);
     return (
       <button key={p.id} type="button" {...handlers} onClick={(e) => { handlers.onClick(e); if (!e.defaultPrevented) onOpen(); }}
         className="relative aspect-square rounded-lg overflow-hidden bg-slate-100 select-none" style={{ WebkitTouchCallout: 'none' }} aria-label="Open photo (long-press for options)">
         {path && urls[path] ? <img src={urls[path]} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" /> : <Loader2 className="w-4 h-4 m-auto animate-spin text-slate-400" />}
         {caption && <span className="pointer-events-none absolute bottom-0 inset-x-0 bg-black/55 text-white text-[10px] px-1.5 py-0.5 truncate">{caption}</span>}
+        {selected.size > 0 && (
+          <span className={`pointer-events-none absolute top-1.5 right-1.5 w-6 h-6 rounded-full border-2 flex items-center justify-center ${isSelected ? 'bg-sky-600 border-white text-white' : 'bg-black/25 border-white/90'}`}>
+            {isSelected && <Check className="w-4 h-4" />}
+          </span>
+        )}
+        {isSelected && <span className="pointer-events-none absolute inset-0 ring-4 ring-inset ring-sky-500 rounded-lg" />}
       </button>
     );
   };
@@ -455,14 +499,8 @@ export default function CasePhotos() {
       { label: 'Assign to patient', icon: UserRoundCog, onClick: () => setPicker({ ids: g.photos.map((p) => p.id), dateHint: g.start ? localDate(g.start) : null }) },
       { label: 'Open', icon: FolderOpen, onClick: () => setOpenFolder(g.key) },
       { label: 'Add photos', icon: ImagePlus, onClick: () => openAdd({ groupKey: g.key }) },
-    ],
-  });
-  const inboxPhotoMenu = (p: CasePhoto) => setSheet({
-    title: 'Photo',
-    items: [
-      { label: 'Move to another group', icon: ArrowLeftRight, onClick: () => setMoveMenu(p) },
-      { label: 'Assign to patient', icon: UserRoundCog, onClick: () => setPicker({ ids: [p.id], dateHint: p.taken_at ? p.taken_at.substring(0, 10) : null }) },
-      { label: 'Delete', icon: Trash2, onClick: () => removeOne(p), danger: true },
+      { label: 'Select photos', icon: CheckSquare, onClick: () => { setOpenFolder(g.key); setSelected(new Set()); } },
+      { label: 'Delete folder', icon: Trash2, onClick: () => discardList(g.photos), danger: true },
     ],
   });
   const approvedActions = (list: CasePhoto[]): GalleryAction[] => [
@@ -491,12 +529,21 @@ export default function CasePhotos() {
             <button onClick={() => setOpenFolder(null)} className="p-2 -ml-2 rounded-lg hover:bg-slate-100" aria-label="Back to folders"><ArrowLeft className="w-5 h-5 text-slate-600" /></button>
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-slate-800 truncate">{groupTitle(open, gi)}</p>
-              <p className="text-xs text-slate-400">{open.photos.length} photo{open.photos.length === 1 ? '' : 's'} · long-press a photo for options</p>
+              <p className="text-xs text-slate-400">{open.photos.length} photo{open.photos.length === 1 ? '' : 's'} · {selected.size ? 'tap to select more' : 'long-press to select'}</p>
             </div>
-            <button onClick={() => setPicker({ ids: open.photos.map((p) => p.id), dateHint: open.start ? localDate(open.start) : null })} className="btn-primary py-1.5 text-xs">Assign to patient</button>
+            {selected.size ? (
+              <button onClick={() => setSelected(new Set())} className="btn-secondary py-1.5 text-xs">Done</button>
+            ) : (
+              <>
+                <button onClick={() => setSelected(new Set(open.photos.map((p) => p.id)))} className="btn-secondary py-1.5 text-xs"><CheckSquare className="w-3.5 h-3.5" /> Select</button>
+                <button onClick={() => setPicker({ ids: open.photos.map((p) => p.id), dateHint: open.start ? localDate(open.start) : null })} className="btn-primary py-1.5 text-xs">Assign</button>
+              </>
+            )}
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-1.5">
-            {open.photos.map((p, i) => photoTile(p, p.original_path, () => viewPhotos(open.photos, i, (x) => x.original_path), () => inboxPhotoMenu(p)))}
+            {open.photos.map((p, i) => photoTile(p, p.original_path,
+              () => (selected.size ? toggle(p.id) : viewPhotos(open.photos, i, (x) => x.original_path)),
+              () => toggle(p.id), undefined, selected.has(p.id)))}
             <button type="button" onClick={() => openAdd({ groupKey: open.key })} className="aspect-square rounded-lg border-2 border-dashed border-slate-300 text-slate-500 hover:border-sky-400 hover:text-sky-600 flex flex-col items-center justify-center gap-1 text-xs font-semibold">
               <ImagePlus className="w-5 h-5" /> Add
             </button>
@@ -625,6 +672,13 @@ export default function CasePhotos() {
         </div>
       )}
 
+      {tab !== 'review' && photos.length > 1 && (
+        <div className="flex justify-end -mb-2">
+          <button onClick={removeDuplicates} disabled={!!dupBusy} className="text-xs font-semibold text-slate-500 hover:text-sky-700 inline-flex items-center gap-1">
+            {dupBusy ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> {dupBusy}</> : <><Copy className="w-3.5 h-3.5" /> Remove duplicate photos</>}
+          </button>
+        </div>
+      )}
       {loading ? (
         <div className="card p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>
       ) : tab === 'inbox' ? (
@@ -775,6 +829,7 @@ export default function CasePhotos() {
             {tab === 'inbox' ? (
               <>
                 <button onClick={() => setPicker({ ids: [...selected], dateHint: null })} className="btn-primary py-1.5">Assign to case</button>
+                <button onClick={() => setMoveMenu({ ids: [...selected] })} className="btn-secondary py-1.5"><ArrowLeftRight className="w-4 h-4" /> Move to group</button>
                 <button onClick={() => moveTo('new')} className="btn-secondary py-1.5">New group</button>
                 <button onClick={discard} className="btn-secondary py-1.5 text-rose-600"><Trash2 className="w-4 h-4" /> Delete</button>
               </>
@@ -839,21 +894,21 @@ export default function CasePhotos() {
         <div className="fixed inset-0 bg-slate-950/40 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setMoveMenu(null)}>
           <div className="bg-white rounded-t-3xl sm:rounded-2xl p-5 w-full sm:max-w-sm shadow-2xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold text-slate-800">Move photo to…</h2>
+              <h2 className="font-semibold text-slate-800">Move {moveMenu.ids.length === 1 ? 'photo' : `${moveMenu.ids.length} photos`} to…</h2>
               <button onClick={() => setMoveMenu(null)} className="text-slate-400 hover:text-slate-600" aria-label="Close"><X className="w-5 h-5" /></button>
             </div>
             <div className="space-y-1.5">
               {groups.map((g, gi) => {
-                const here = g.photos.some((p) => p.id === moveMenu.id);
+                const here = g.photos.every((p) => moveMenu.ids.includes(p.id));
                 if (here || g.key === 'untimed') return null;
                 return (
-                  <button key={g.key} onClick={() => { moveIds([moveMenu.id], g.key); setMoveMenu(null); }} className="w-full text-left rounded-xl border border-slate-200 px-3 py-2.5 hover:bg-sky-50 hover:border-sky-300">
+                  <button key={g.key} onClick={() => { moveIds(moveMenu.ids, g.key); setMoveMenu(null); }} className="w-full text-left rounded-xl border border-slate-200 px-3 py-2.5 hover:bg-sky-50 hover:border-sky-300">
                     <span className="block text-sm font-semibold text-slate-700">Group {gi + 1}{g.start ? ` · ${formatDate(localDate(g.start))} ${timeOf(g.start)}` : ''}</span>
                     <span className="text-xs text-slate-400">{g.photos.length} photo{g.photos.length === 1 ? '' : 's'}</span>
                   </button>
                 );
               })}
-              <button onClick={() => { moveIds([moveMenu.id], 'new'); setMoveMenu(null); }} className="w-full rounded-xl border-2 border-dashed border-sky-300 text-sky-700 font-semibold text-sm py-2.5 hover:bg-sky-50">+ New group</button>
+              <button onClick={() => { moveIds(moveMenu.ids, 'new'); setMoveMenu(null); }} className="w-full rounded-xl border-2 border-dashed border-sky-300 text-sky-700 font-semibold text-sm py-2.5 hover:bg-sky-50">+ New group</button>
             </div>
           </div>
         </div>

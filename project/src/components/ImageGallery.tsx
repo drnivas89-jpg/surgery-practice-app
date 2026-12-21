@@ -67,7 +67,25 @@ export default function ImageGallery({ images, startIndex = 0, onClose, actions 
     const s = Math.min((size.w - 8) / natural.w, (size.h - 40) / natural.h, 1.5);
     return s > 0 ? { w: natural.w * s, h: natural.h * s } : null;
   })() : null;
-  const btn = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-white/90 hover:bg-white/10 transition disabled:opacity-40';
+  // Labelled buttons (label under the icon on phones), so Edit / Label are easy to find.
+  const btn = 'inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-sm font-medium text-white/90 hover:bg-white/10 transition disabled:opacity-40 min-w-[44px]';
+
+  // Swipe left / right to change photo (when not zoomed in).
+  const swipe = useRef<{ x: number; y: number; id: number; multi: boolean } | null>(null);
+  const onSwipeDown = (e: React.PointerEvent) => {
+    if (swipe.current) { swipe.current.multi = true; return; }
+    swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, multi: false };
+  };
+  const onSwipeUp = (e: React.PointerEvent) => {
+    const sw = swipe.current;
+    swipe.current = null;
+    if (!sw || sw.id !== e.pointerId) return;
+    if (sw.multi || images.length < 2) return;
+    const dx = e.clientX - sw.x;
+    if (Math.abs(dx) > 70 && Math.abs(e.clientY - sw.y) < 60) (dx < 0 ? next : prev)();
+  };
+  const [hint, setHint] = useState(true);
+  useEffect(() => { const t = window.setTimeout(() => setHint(false), 3500); return () => window.clearTimeout(t); }, []);
 
   return (
     <div className="keep-dark fixed inset-0 z-[70] bg-slate-950/95 flex flex-col" role="dialog" aria-label="Photo viewer">
@@ -83,18 +101,18 @@ export default function ImageGallery({ images, startIndex = 0, onClose, actions 
         </div>
       )}
       <div className="flex items-center gap-1 px-3 py-2 text-white" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.5rem)' }}>
-        <p className="text-sm text-white/70 px-2 flex-1 truncate">{index + 1} / {images.length}</p>
+        <p className="text-sm text-white/70 px-1 sm:px-2 flex-1 truncate">{index + 1}/{images.length}</p>
         {images.length > 1 && (
           <button onClick={() => setCompare(!compare)} className={`${btn} ${compare ? 'bg-white/15' : ''}`} aria-pressed={compare}>
-            <Columns2 className="w-4 h-4" /> <span className="hidden sm:inline">Compare</span>
+            <Columns2 className="w-4 h-4" /> <span>Compare</span>
           </button>
         )}
         {actions?.map((a) => (
-          <button key={a.label} onClick={() => a.onClick(index)} className={btn}><a.icon className="w-4 h-4" /> <span className="hidden sm:inline">{a.label}</span></button>
+          <button key={a.label} onClick={() => a.onClick(index)} className={btn}><a.icon className="w-4 h-4" /> <span>{a.label}</span></button>
         ))}
-        <button onClick={() => download(current)} className={btn}><Download className="w-4 h-4" /> <span className="hidden sm:inline">Download</span></button>
+        <button onClick={() => download(current)} className={btn}><Download className="w-4 h-4" /> <span>Save</span></button>
         {images.length > 1 && (
-          <button onClick={downloadAll} disabled={busy} className={btn}><Images className="w-4 h-4" /> <span className="hidden sm:inline">{busy ? 'Saving…' : 'All'}</span></button>
+          <button onClick={downloadAll} disabled={busy} className={btn}><Images className="w-4 h-4" /> <span>{busy ? 'Saving…' : 'Save all'}</span></button>
         )}
         <button onClick={onClose} className={btn} aria-label="Close"><X className="w-5 h-5" /></button>
       </div>
@@ -113,7 +131,8 @@ export default function ImageGallery({ images, startIndex = 0, onClose, actions 
             ))}
           </div>
         ) : (
-          <figure ref={area} className="flex flex-col items-center justify-center w-full h-full min-h-0 overflow-hidden py-2"
+          <figure ref={area} onPointerDown={onSwipeDown} onPointerUp={onSwipeUp} onPointerCancel={() => { swipe.current = null; }}
+            className="relative flex flex-col items-center justify-center w-full h-full min-h-0 overflow-hidden py-2"
             onContextMenu={actions?.length ? (e) => { e.preventDefault(); setMenu(true); } : undefined}>
             {natural && fitted ? (
               <ZoomPan key={current.url} width={fitted.w} height={fitted.h} panWithOneFinger>
@@ -123,6 +142,7 @@ export default function ImageGallery({ images, startIndex = 0, onClose, actions 
               <img src={current.url} alt="" className="max-h-[70vh] max-w-full object-contain opacity-0 absolute" onLoad={(e) => setNatural({ url: current.url, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
             )}
             <figcaption className="text-sm text-white/80 mt-3 text-center">{current.caption}</figcaption>
+            {hint && natural && <p className="pointer-events-none absolute top-3 inset-x-0 mx-auto w-fit rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/90">Pinch with two fingers to zoom · double-tap · swipe for next</p>}
           </figure>
         )}
         {images.length > 1 && (

@@ -25,6 +25,7 @@ import LeaveBalance from './LeaveBalance';
 import ClassCalendar from './ClassCalendar';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import HospitalPayFields from './HospitalPayFields';
+import HospitalCalendar from './HospitalCalendar';
 import { NAV_EVENT, NEW_PATIENT_PRESET_KEY, OPEN_NEW_PATIENT_KEY, takeNavPayload, takeNavRequest } from '@/lib/navigation';
 import type { WizardPreset } from './PatientRegistrationWizard';
 import { earlierPptsForTopic } from '@/lib/pptMatch';
@@ -56,6 +57,7 @@ export default function Hospitals() {
   const [isGovernment, setIsGovernment] = useState(false);
   const [payForm, setPayForm] = useState<PayForm>(DEFAULT_PAY_FORM);
   const [wizardPreset, setWizardPreset] = useState<WizardPreset | null>(null);
+  const [calendarHospital, setCalendarHospital] = useState<Hospital | null>(null);
   const [payEdit, setPayEdit] = useState<{ hospital: Hospital; form: PayForm; error: string | null } | null>(null);
   const [showMissing, setShowMissing] = useState(false);
   const [holidays, setHolidays] = useState<GovHoliday[]>([]);
@@ -769,6 +771,13 @@ export default function Hospitals() {
                       {hs.hospital.is_government ? 'Govt' : 'Private'}
                     </button>
                     <button
+                      onClick={() => setCalendarHospital(hs.hospital)}
+                      className="text-[11px] font-semibold px-2 py-1 rounded-full bg-violet-50 text-violet-700 hover:bg-violet-100 transition"
+                      title="Calendar — enter one or several days"
+                    >
+                      Calendar
+                    </button>
+                    <button
                       onClick={() => setPayEdit({ hospital: hs.hospital, form: payFormFromHospital(hs.hospital), error: null })}
                       className="text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-50 text-sky-700 hover:bg-sky-100 transition"
                       title="How this hospital pays you"
@@ -916,6 +925,11 @@ export default function Hospitals() {
             </button>
           </form>
         </Modal>
+      )}
+
+      {calendarHospital && user && (
+        <HospitalCalendar hospital={calendarHospital} hospitals={hospitals} attendance={attendance} entries={entries} colContext={colContext}
+          userId={user.id} onClose={() => setCalendarHospital(null)} onSaved={load} />
       )}
 
       {payEdit && (

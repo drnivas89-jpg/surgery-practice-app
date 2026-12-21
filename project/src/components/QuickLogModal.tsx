@@ -22,6 +22,8 @@ interface Props {
   onSaved: () => void;
   /** Values from a spoken / typed command, shown for checking before saving. */
   preset?: QuickLogPreset;
+  /** Several days at once (from the calendar): the same entry is saved for each. */
+  dates?: string[];
 }
 
 export interface QuickLogPreset {
@@ -37,13 +39,14 @@ const readLastHospital = () => { try { return localStorage.getItem(LAST_HOSPITAL
 // One screen for the whole day: attendance + OP/opinion counts + fees.
 // Pre-fills whatever is already recorded for that hospital+date, so saving
 // again simply updates it.
-export default function QuickLogModal({ hospitals, attendance, colContext, userId, onClose, onSaved, preset }: Props) {
+export default function QuickLogModal({ hospitals, attendance, colContext, userId, onClose, onSaved, preset, dates }: Props) {
+  const multi = (dates?.length || 0) > 1;
   const last = readLastHospital();
   // Spoken hospital, else the usual hospital for this weekday, else the last one used.
   const usual = usualHospital(attendance, preset?.date || todayLocalDateStr());
   const [hospitalId, setHospitalId] = useState(
     preset?.hospitalId || (usual && hospitals.some((h) => h.id === usual) ? usual : hospitals.some((h) => h.id === last) ? last! : hospitals[0]?.id || ''));
-  const [date, setDate] = useState(preset?.date || todayLocalDateStr());
+  const [date, setDate] = useState(preset?.date || dates?.[0] || todayLocalDateStr());
   const presetPending = useRef(!!preset);
   const existingAtt = attendance.find((a) => a.hospital_id === hospitalId && a.attendance_date === date) || null;
   const [attState, setAttState] = useState<AttendanceChoiceState>(attendanceToChoiceState(existingAtt));
@@ -59,6 +62,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
 
   // Re-prefill whenever the hospital or date changes.
   useEffect(() => {
+    if (multi) return; // several days: start blank
     setAttState(attendanceToChoiceState(attendance.find((a) => a.hospital_id === hospitalId && a.attendance_date === date) || null));
     supabase.from('monthly_entries').select('*').eq('hospital_id', hospitalId).eq('entry_date', date).maybeSingle().then(({ data }) => {
       setOp(data?.op_patients ? String(data.op_patients) : '');
@@ -112,6 +116,7 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
     setError(null);
     const invalid = validateAttendanceChoice(attState, isGov) || validateProcedureCounts(procs);
     if (invalid) { setError(invalid); return; }
+    if (multi) { await saveMany(); return; }
     setSaving(true);
     const fields = buildAttendanceFields(attState);
     const { error: attErr } = await supabase.from('attendance').upsert(
@@ -145,6 +150,38 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
     onSaved();
   };
 
+  // Several days: same attendance for each; only the numbers filled in are written (blanks keep what is there).
+  const saveMany = async () => {
+    if (attState.choice === 'leave' && attState.leaveType === 'col') { setError('COL leave uses one earned credit per day — enter COL leave one day at a time.'); return; }
+    setSaving(true);
+    const fields = buildAttendanceFields(attState);
+    const numbers: Record<string, number> = {};
+    if (attState.choice === 'duty') {
+      if (op.trim()) numbers.op_patients = parseInt(op) || 0;
+      if (opinion.trim()) numbers.opinion_patients = parseInt(opinion) || 0;
+      if (feesGen.trim()) numbers.fees_generated = parseFloat(feesGen) || 0;
+      if (feesRec.trim()) numbers.fees_received = parseFloat(feesRec) || 0;
+    }
+    const counts = attState.choice === 'duty' ? procedureCountsPayload(procs, false) : {};
+    for (const d of dates!) {
+      const prev = attendance.find((a) => a.hospital_id === hospitalId && a.attendance_date === d);
+      const { error: attErr } = await supabase.from('attendance').upsert(
+        { user_id: userId, hospital_id: hospitalId, attendance_date: d, ...fields, notes: prev?.notes || '' },
+        { onConflict: 'user_id,hospital_id,attendance_date' });
+      if (attErr) { setSaving(false); setError(`${d}: ${attErr.message}`); return; }
+      await syncAutoPdo(userId, hospitalId, d, fields, isGov);
+      if (Object.keys(numbers).length || Object.keys(counts).length) {
+        const { error: entryErr } = await supabase.from('monthly_entries').upsert(
+          { user_id: userId, hospital_id: hospitalId, entry_date: d, month: `${d.substring(0, 7)}-01`, ...numbers, ...counts },
+          { onConflict: 'hospital_id,entry_date' });
+        if (entryErr) { setSaving(false); setError(`${d}: ${friendlyCountError(entryErr.message)}`); return; }
+      }
+    }
+    try { localStorage.setItem(LAST_HOSPITAL_KEY, hospitalId); } catch { /* storage unavailable */ }
+    setSaving(false);
+    onSaved();
+  };
+
   const num = (id: string, label: string, value: string, set: (v: string) => void, step = '1') => (
     <div>
       <label htmlFor={id} className="form-label text-xs">{label}</label>
@@ -168,9 +205,15 @@ export default function QuickLogModal({ hospitals, attendance, colContext, userI
           <select aria-label="Hospital" value={hospitalId} onChange={(e) => setHospitalId(e.target.value)} className="form-input">
             {hospitals.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
-          <input aria-label="Date" type="date" value={date} max={attState.choice === 'leave' ? undefined : todayLocalDateStr()} onChange={(e) => setDate(e.target.value || todayLocalDateStr())} className="form-input w-40" />
+          {multi ? <span className="form-input w-40 text-sm text-slate-600 flex items-center">{dates!.length} days</span> : <input aria-label="Date" type="date" value={date} max={attState.choice === 'leave' ? undefined : todayLocalDateStr()} onChange={(e) => setDate(e.target.value || todayLocalDateStr())} className="form-input w-40" />}
         </div>
-        {existingAtt ? <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">Already logged for this day — saving updates it.</p>
+        {multi && (
+          <p className="text-xs text-sky-800 bg-sky-50 rounded-lg px-3 py-2">
+            Saving for: {dates!.map((d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })).join(', ')}.
+            Numbers you fill are saved for each day; blanks keep what is already there.
+          </p>
+        )}
+        {multi ? null : existingAtt ? <p className="text-xs text-sky-700 bg-sky-50 rounded-lg px-3 py-2">Already logged for this day — saving updates it.</p>
           : <button type="button" onClick={sameAsYesterday} className="text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-lg px-3 py-2">↺ Same as yesterday</button>}
         {preset && <p className="text-xs text-violet-700 bg-violet-50 rounded-lg px-3 py-2">Filled from what you said — check, then Save.</p>}
 

@@ -13,6 +13,8 @@ export interface QueuedPhoto {
   surgeryId: string | null;
   /** Put the photo straight into this Inbox group. */
   groupHint?: string;
+  /** SHA-256 of the file, so the same picture is never added twice. */
+  hash?: string;
   addedAt: number;
 }
 
