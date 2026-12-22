@@ -35,13 +35,21 @@ export const DUTY_EXTRA_OPTIONS: { value: DutyExtra; label: string; hint: string
   { value: 'col', label: 'COL duty', hint: 'Earns 1 COL credit (government hospitals only)', governmentOnly: true },
 ];
 
+// Leave rules (22 Dec 2026):
+//   Government: Casual (12 a year), Week off (1 a week), COL (earned on holiday duty,
+//   valid 6 months), Permitted leave (a government holiday not worked), EL, Medical,
+//   Loss of pay. All are paid except Loss of pay. PDO follows a 24-hour duty.
+//   Private with a monthly salary: only Week off (1 a week) is paid; any other day
+//   off is Loss of pay.
 export const LEAVE_TYPE_OPTIONS: { value: LeaveTypeSlug; label: string; governmentOnly?: boolean }[] = [
-  { value: 'casual', label: 'Casual' },
+  { value: 'casual', label: 'Casual', governmentOnly: true },
   { value: 'week_off', label: 'Week Off' },
-  { value: 'medical', label: 'Medical' },
-  { value: 'el', label: 'EL (earned leave)' },
-  { value: 'pdo', label: 'PDO' },
   { value: 'col', label: 'COL', governmentOnly: true },
+  { value: 'permitted', label: 'Permitted (govt holiday)', governmentOnly: true },
+  { value: 'el', label: 'EL (earned leave)', governmentOnly: true },
+  { value: 'medical', label: 'Medical', governmentOnly: true },
+  { value: 'pdo', label: 'PDO', governmentOnly: true },
+  { value: 'lop', label: 'Loss of pay' },
 ];
 
 export function defaultAttendanceChoiceState(): AttendanceChoiceState {

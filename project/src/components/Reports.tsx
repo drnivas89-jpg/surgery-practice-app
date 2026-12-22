@@ -180,7 +180,7 @@ export default function Reports() {
   const globalLeave: LeaveBreakdown = activeSummaries.reduce((acc, hs) => {
     LEAVE_BREAKDOWN_KEYS.forEach((k) => { acc[k.key] += hs.leaveBreakdown[k.key]; });
     return acc;
-  }, { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, other: 0 } as LeaveBreakdown);
+  }, { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, permitted: 0, lop: 0, other: 0 } as LeaveBreakdown);
   const globalCol = getColSummary(attendance, undefined, { context: colContext, asOf: todayStr });
   const globalFees = activeSummaries.reduce((acc, hs) => ({
     generated: acc.generated + hs.feesGenerated, received: acc.received + hs.feesReceived, pending: acc.pending + hs.overallPending, excess: acc.excess + hs.overallExcess,

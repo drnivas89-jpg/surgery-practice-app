@@ -134,7 +134,7 @@ export default function MissingDaysModal({ hospitals, attendance, colContext, us
         <div className="p-5 border-t border-slate-100 space-y-3">
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => setMode('duty')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'duty' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>Regular duty</button>
-            {LEAVE_TYPE_OPTIONS.filter((o) => o.value !== 'col').map((o) => (
+            {LEAVE_TYPE_OPTIONS.filter((o) => o.value !== 'col' && (!o.governmentOnly || isGov)).map((o) => (
               <button key={o.value} onClick={() => setMode(o.value)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === o.value ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{o.label} leave</button>
             ))}
           </div>

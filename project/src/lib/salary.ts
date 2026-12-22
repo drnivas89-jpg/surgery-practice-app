@@ -1,22 +1,20 @@
 import type { Attendance, Hospital } from './types';
 import { classifyLeave } from './hospitalSummary';
 
-// Monthly salary rules (decided 20 Dec 2026).
+// Monthly salary rules (updated 22 Dec 2026).
 //
-// Government hospital: the full monthly salary, every month. Leave never
-// cuts pay; work on holidays earns COL instead of pay.
+// Government hospital: monthly salary. Every leave is paid except Loss of pay;
+// each Loss-of-pay day is deducted at the day salary (salary ÷ days in the
+// month). Work on holidays earns COL, not pay.
 //
-// Private hospital:
-//   day salary   = monthly salary ÷ number of days in that month
-//   week offs    = paid. Normally on the hospital's weekly off day (Sunday
-//                  by default). A week off taken on another day is paid too,
-//                  and that week's weekly off day becomes a normal working day.
-//   week-off cap = paid week offs in a month = number of weekly off days in
-//                  that month (4 or 5); each extra week off is loss of pay.
-//   loss of pay  = every other leave type (CL, medical, EL, …).
-//   extra duty   = paid one day salary each: a day marked Extra duty, or work
-//                  on the weekly off day (unless a week off was taken on
-//                  another day that week), or work on a government holiday.
+// Private hospital with a monthly salary:
+//   day salary  = monthly salary ÷ number of days in that month
+//   week off    = 1 paid day off a week (Mon–Sun), usually the hospital's weekly
+//                 off day (Sunday by default) but any day of that week is fine
+//   extra duty  = a week worked on all 7 days without a week off earns 1 extra
+//                 day's pay (days marked Extra duty count too)
+//   loss of pay = every other day off, and a second week off in the same week
+// Each week belongs to the month its weekly off day falls in.
 
 export type PayRule = Pick<Hospital, 'is_government' | 'monthly_salary' | 'pay_salary' | 'pay_op_fees' | 'pay_procedure_fees' | 'weekly_off_day'>;
 
@@ -70,40 +68,56 @@ export interface MonthSalary {
 
 type AttRow = Pick<Attendance, 'hospital_id' | 'attendance_date' | 'status' | 'leave_type' | 'compensated_working_date'>;
 
+const isoDate = (d: Date) => d.toISOString().substring(0, 10);
+const addDays = (date: string, n: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return isoDate(d); };
+
+/** The Mon–Sun weeks whose weekly off day falls in this month. */
+export function weeksOfMonth(month: string, offDay: number): string[][] {
+  const weeks: string[][] = [];
+  for (let i = 1; i <= daysInMonth(month); i++) {
+    const d = `${month}-${String(i).padStart(2, '0')}`;
+    if (weekday(d) !== offDay) continue;
+    const mon = weekStart(d);
+    weeks.push(Array.from({ length: 7 }, (_, k) => addDays(mon, k)));
+  }
+  return weeks;
+}
+
 export function monthSalary(
   hospital: PayRule & { id: string },
   month: string,
   attendance: AttRow[],
-  holidayNameOn: (date: string) => string | null = () => null,
 ): MonthSalary {
   const monthlySalary = Number(hospital.monthly_salary) || 0;
   const days = daysInMonth(month);
   const daySalary = monthlySalary / days;
   const base = { hospitalId: hospital.id, month, monthlySalary, daySalary, lossOfPayDays: 0, extraDutyDays: 0, weekOffsTaken: 0, weekOffsAllowed: 0, earned: monthlySalary };
-  if (hospital.is_government || !payFlags(hospital).salary) return base;
+  const mine = attendance.filter((a) => a.hospital_id === hospital.id);
+  const inMonth = mine.filter((a) => a.attendance_date.startsWith(month));
+  const kind = (a: AttRow) => classifyLeave(a as Attendance);
 
-  const offDay = weeklyOffDay(hospital);
-  const rows = attendance.filter((a) => a.hospital_id === hospital.id && a.attendance_date.startsWith(month));
-  const leaves = rows.filter((a) => a.status === 'leave');
-  const isWeekOff = (a: AttRow) => classifyLeave(a as Attendance) === 'weekOff';
+  if (hospital.is_government) {
+    const lossOfPayDays = inMonth.filter((a) => a.status === 'leave' && kind(a) === 'lop').length;
+    return { ...base, lossOfPayDays, earned: Math.round(Math.max(0, monthlySalary - lossOfPayDays * daySalary)) };
+  }
+  if (!payFlags(hospital).salary) return base;
 
-  const weekOffs = leaves.filter(isWeekOff);
-  const allowed = countWeekdayInMonth(month, offDay);
-  const otherLeave = leaves.length - weekOffs.length;
-  const lossOfPayDays = otherLeave + Math.max(0, weekOffs.length - allowed);
-
-  // Weeks where the week off was moved to another day: the usual off day is then a working day.
-  const movedWeeks = new Set(weekOffs.filter((a) => weekday(a.attendance_date) !== offDay).map((a) => weekStart(a.attendance_date)));
-  const extraDutyDays = rows.filter((a) => {
-    if (a.status === 'leave') return false;
-    if (a.status === 'extra_duty') return true;
-    const d = a.attendance_date;
-    if (holidayNameOn(d)) return true;
-    return weekday(d) === offDay && !movedWeeks.has(weekStart(d));
-  }).length;
-
+  const byDate = new Map(mine.map((a) => [a.attendance_date, a]));
+  let lossOfPayDays = inMonth.filter((a) => a.status === 'leave' && kind(a) !== 'weekOff').length;
+  let extraDutyDays = 0;
+  let weekOffsTaken = 0;
+  const weeks = weeksOfMonth(month, weeklyOffDay(hospital));
+  for (const week of weeks) {
+    const rows = week.map((d) => byDate.get(d));
+    const offs = rows.filter((a) => a?.status === 'leave' && kind(a) === 'weekOff').length;
+    weekOffsTaken += offs;
+    lossOfPayDays += Math.max(0, offs - 1);
+    const marked = rows.filter((a) => a?.status === 'extra_duty').length;
+    const workedAll = rows.every((a) => a && a.status !== 'leave');
+    extraDutyDays += offs === 0 && workedAll ? Math.max(1, marked) : marked;
+  }
   const earned = Math.max(0, monthlySalary - lossOfPayDays * daySalary + extraDutyDays * daySalary);
-  return { ...base, lossOfPayDays, extraDutyDays, weekOffsTaken: weekOffs.length, weekOffsAllowed: allowed, earned: Math.round(earned) };
+  return { ...base, lossOfPayDays, extraDutyDays, weekOffsTaken, weekOffsAllowed: weeks.length, earned: Math.round(earned) };
 }
 
 /** Salary for every hospital that pays one, for each month from `from` to `to` (yyyy-mm, inclusive). */
@@ -112,7 +126,6 @@ export function salaryByMonth(
   attendance: AttRow[],
   from: string,
   to: string,
-  holidayNameOn?: (date: string) => string | null,
 ): MonthSalary[] {
   const months: string[] = [];
   let [y, m] = from.split('-').map(Number);
@@ -124,5 +137,5 @@ export function salaryByMonth(
   }
   return hospitals
     .filter((h) => payFlags(h).salary && (Number(h.monthly_salary) || 0) > 0)
-    .flatMap((h) => months.map((mo) => monthSalary(h, mo, attendance, holidayNameOn)));
+    .flatMap((h) => months.map((mo) => monthSalary(h, mo, attendance)));
 }

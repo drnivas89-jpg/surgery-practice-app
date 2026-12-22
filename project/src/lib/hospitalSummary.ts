@@ -25,7 +25,7 @@ function emptyCategoryCounts(): Record<SurgeryCategory, number> {
   return SURGERY_CATEGORIES.reduce((acc, c) => ({ ...acc, [c]: 0 }), {} as Record<SurgeryCategory, number>);
 }
 
-export interface LeaveBreakdown { cl: number; weekOff: number; medical: number; el: number; pdo: number; col: number; other: number; }
+export interface LeaveBreakdown { cl: number; weekOff: number; medical: number; el: number; pdo: number; col: number; permitted: number; lop: number; other: number; }
 
 export const LEAVE_BREAKDOWN_KEYS: { key: keyof LeaveBreakdown; label: string }[] = [
   { key: 'cl', label: 'CL' },
@@ -34,6 +34,8 @@ export const LEAVE_BREAKDOWN_KEYS: { key: keyof LeaveBreakdown; label: string }[
   { key: 'el', label: 'EL' },
   { key: 'pdo', label: 'PDO' },
   { key: 'col', label: 'COL' },
+  { key: 'permitted', label: 'Permitted' },
+  { key: 'lop', label: 'Loss of pay' },
   { key: 'other', label: 'Other' },
 ];
 
@@ -51,6 +53,8 @@ export function classifyLeave(a: Attendance): keyof LeaveBreakdown {
   if (t === 'medical' || t.includes('medical') || t.includes('sick')) return 'medical';
   if (t === 'el' || t.includes('earned')) return 'el';
   if (t === 'pdo') return 'pdo';
+  if (t === 'permitted' || t.includes('permitted')) return 'permitted';
+  if (t === 'lop' || t.includes('loss of pay')) return 'lop';
   return 'other';
 }
 
@@ -236,7 +240,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
       hospEntries.reduce((s, me) => s + me.fees_received, 0) +
       hospRevenueTxns.reduce((s, rt) => s + rt.amount_received, 0));
     const salary = flags.salary
-      ? rangeMonths.reduce((s, mo) => s + monthSalary(h, mo, attendance, colContext.holidayNameOn).earned, 0)
+      ? rangeMonths.reduce((s, mo) => s + monthSalary(h, mo, attendance).earned, 0)
       : 0;
 
     // Pending/excess are all-time-to-date, not limited to the selected range
@@ -251,7 +255,7 @@ export function buildHospitalSummaries(params: BuildHospitalSummariesParams): Ho
     const leaves = hospAtt.filter((a) => a.status === 'leave');
     const extraDuties = hospAtt.filter((a) => a.status === 'extra_duty');
 
-    const leaveBreakdown: LeaveBreakdown = { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, other: 0 };
+    const leaveBreakdown: LeaveBreakdown = { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, permitted: 0, lop: 0, other: 0 };
     leaves.forEach((l) => { leaveBreakdown[classifyLeave(l)]++; });
 
     // COL is a running balance, not reset by the range filter — scoped to

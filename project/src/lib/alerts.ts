@@ -13,7 +13,7 @@ export const BACKUP_REMINDER_DAYS = 30;
 export const GRADE_DUE_DAYS = 30;
 export const GRADE_LOOKBACK_DAYS = 90;
 
-export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'photos_pending' | 'backup' | 'preop_missing';
+export type AlertKind = 'col_expiring' | 'followup_overdue' | 'followup_today' | 'holiday' | 'hpe_awaiting' | 'grade_due' | 'photos_pending' | 'backup' | 'preop_missing' | 'weekoff_extra';
 export type AlertTone = 'rose' | 'amber' | 'sky';
 
 export interface DashboardAlert {
@@ -60,6 +60,8 @@ export interface AlertSources {
   photosPending?: { inbox: number; reviewCases: number };
   /** Booked cases (optional pre-op checklist). */
   planned?: Pick<PlannedSurgery, 'patient_name' | 'procedure_name' | 'planned_date' | 'checklist' | 'status'>[];
+  /** Weeks with more than one week off (1 a week is allowed). */
+  extraWeekOffs?: { hospital: string; week: string; count: number }[];
   /** yyyy-mm-dd of the last backup taken on this device, or null. */
   lastBackup?: string | null;
   /** Automatic weekly cloud backup on this device (only when a cloud is connected). */
@@ -70,7 +72,7 @@ export const AUTO_BACKUP_WARN_DAYS = 10;
 
 // Computed fresh on every Dashboard load — nothing is stored, so alerts
 // always reflect the current data and disappear once the cause is fixed.
-export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup, autoBackup, planned = [] }: AlertSources): DashboardAlert[] {
+export function buildDashboardAlerts({ today, availableCredits, patients, colContext, hpeAwaiting = [], ungraded = [], photosPending, lastBackup, autoBackup, planned = [], extraWeekOffs = [] }: AlertSources): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   // COL credits about to be wasted, soonest first.
@@ -177,6 +179,16 @@ export function buildDashboardAlerts({ today, availableCredits, patients, colCon
       tone: 'rose',
       title: `${notReady.length} planned ${notReady.length === 1 ? 'surgery' : 'surgeries'} not ready`,
       detail: notReady.slice(0, 3).map((p) => `${p.patient_name || p.procedure_name} (${inDays(daysBetween(today, p.planned_date!))}): ${missingPreop(p).map((m) => m.label.toLowerCase()).join(', ')}`).join(' · '),
+    });
+  }
+
+  if (extraWeekOffs.length > 0) {
+    alerts.push({
+      id: `weekoff_extra:${extraWeekOffs.map((w) => w.week).join(',')}`,
+      kind: 'weekoff_extra',
+      tone: 'amber',
+      title: `More than 1 week off in a week`,
+      detail: extraWeekOffs.slice(0, 3).map((w) => `${w.hospital}: ${w.count} in week of ${w.week.substring(8, 10)}/${w.week.substring(5, 7)}`).join(' · ') + ' — only 1 a week is allowed; at a private hospital the extra one is loss of pay.',
     });
   }
 

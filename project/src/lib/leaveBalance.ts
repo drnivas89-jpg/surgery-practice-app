@@ -12,6 +12,13 @@ export const QUOTA_KEYS: { key: keyof LeaveBreakdown; label: string }[] = [
 ];
 
 export type HospitalQuota = Partial<Record<keyof LeaveBreakdown, number>>;
+
+/** Government hospitals: Casual leave is 12 a year unless the doctor set another number. */
+export const GOV_CL_PER_YEAR = 12;
+export function effectiveQuota(isGovernment: boolean | undefined, quota: HospitalQuota | undefined): HospitalQuota | undefined {
+  if (!isGovernment) return quota;
+  return { cl: GOV_CL_PER_YEAR, ...(quota || {}) };
+}
 /** hospital id -> yearly quota per leave type */
 export type LeaveQuotas = Record<string, HospitalQuota>;
 

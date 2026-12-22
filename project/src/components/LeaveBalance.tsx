@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { CalendarCheck, Pencil } from 'lucide-react';
 import type { Attendance } from '@/lib/types';
-import { HospitalQuota, leaveBalance, QUOTA_KEYS } from '@/lib/leaveBalance';
+import { effectiveQuota, HospitalQuota, leaveBalance, QUOTA_KEYS } from '@/lib/leaveBalance';
 
 interface Props {
   hospitalId: string;
   attendance: Attendance[];
   quota: HospitalQuota | undefined;
+  isGovernment?: boolean;
   available: boolean;
   onSave: (quota: HospitalQuota) => Promise<string | null>;
 }
 
 // Yearly leave balance for one hospital card. Quotas are entered once per
 // hospital; used days come from attendance marked as leave this year.
-export default function LeaveBalance({ hospitalId, attendance, quota, available, onSave }: Props) {
+export default function LeaveBalance({ hospitalId, attendance, quota: savedQuota, isGovernment, available, onSave }: Props) {
+  // Government: CL 12 a year unless changed.
+  const quota = effectiveQuota(isGovernment, savedQuota);
   const year = new Date().getFullYear();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});

@@ -16,12 +16,13 @@ import ColDetailsModal, { ColDetailKind, ColDetailItem } from './ColDetailsModal
 import { scheduleClassReminders, scheduleReviewReminder } from '@/lib/native';
 import { useUserSettings } from '@/lib/leaveBalance';
 import { useT } from '@/lib/i18n';
+import { extraWeekOffs } from '@/lib/leaveRules';
 import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import DashboardHospitalCards from './DashboardHospitalCards';
 import MonthlySummaryCard from './MonthlySummaryCard';
 import { previousMonth, showMonthlySummary } from '@/lib/monthlySummary';
 import {
-  UserPlus, CalendarClock,
+  UserPlus, CalendarClock, CalendarDays,
   Calendar, AlertTriangle, Zap, IndianRupee, Users, Activity, GraduationCap, ChevronLeft, ChevronRight, ArrowRight, Plane,
   PartyPopper, X, FlaskConical, DatabaseBackup, ClipboardCheck, Camera, PenLine,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ const ALERT_ICON: Record<DashboardAlert['kind'], typeof Zap> = {
   photos_pending: Camera,
   backup: DatabaseBackup,
   preop_missing: CalendarClock,
+  weekoff_extra: CalendarDays,
 };
 
 const CLASS_WINDOW_DAYS = 30;
@@ -183,7 +185,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const globalLeave: LeaveBreakdown = hospitalSummary.reduce((acc, hs) => {
     LEAVE_BREAKDOWN_KEYS.forEach((k) => { acc[k.key] += hs.leaveBreakdown[k.key]; });
     return acc;
-  }, { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, other: 0 } as LeaveBreakdown);
+  }, { cl: 0, weekOff: 0, medical: 0, el: 0, pdo: 0, col: 0, permitted: 0, lop: 0, other: 0 } as LeaveBreakdown);
   const totalLeave = LEAVE_BREAKDOWN_KEYS.reduce((s, k) => s + globalLeave[k.key], 0);
 
   const globalFees = hospitalSummary.reduce((acc, hs) => ({
@@ -223,9 +225,10 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       const ungraded = surgeries.some((s) => 'clavien_dindo' in s)
         ? surgeries.filter((s) => !s.clavien_dindo).map((s) => ({ patientName: patientById.get(s.patient_id)?.patient_name || 'Unknown', surgeryDate: s.surgery_date }))
         : [];
-      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup, autoBackup, planned });
+      return buildDashboardAlerts({ today: todayStr, availableCredits: col.availableDates, patients, colContext, hpeAwaiting, ungraded, photosPending, lastBackup, autoBackup, planned,
+      extraWeekOffs: extraWeekOffs(attendance, hospitals, (() => { const d = new Date(); d.setDate(d.getDate() - 45); return todayLocalDateStr(d); })()) });
     },
-    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup, autoBackup, planned]
+    [todayStr, col, patients, colContext, hpeRecords, surgeries, photosPending, lastBackup, autoBackup, planned, attendance, hospitals]
   ).filter((a) => !dismissed.includes(alertKey(a)));
   const dismissAlert = (a: DashboardAlert) => {
     const next = [...dismissed, alertKey(a)];
@@ -239,6 +242,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     else if (a.kind === 'photos_pending') onNavigate('photos');
     else if (a.kind === 'backup') setShowBackup(true);
     else if (a.kind === 'preop_missing') onNavigate('planned');
+    else if (a.kind === 'weekoff_extra') onNavigate('hospitals');
     else onNavigate('patients');
   };
 

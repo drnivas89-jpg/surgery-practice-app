@@ -8,24 +8,23 @@ import { salaryByMonth } from '@/lib/salary';
 interface Props {
   hospitals: Hospital[];
   attendance: Attendance[];
-  holidayNameOn: (date: string) => string | null;
   selectedHospital: string; // 'all' or id
   selectedMonth: string; // 'all' or yyyy-mm
 }
 
 // Salary earned per hospital per month, from the hospital's pay settings and
 // the attendance log (loss of pay and extra duty worked out automatically).
-export default function SalaryTable({ hospitals, attendance, holidayNameOn, selectedHospital, selectedMonth }: Props) {
+export default function SalaryTable({ hospitals, attendance, selectedHospital, selectedMonth }: Props) {
   const rows = useMemo(() => {
     const thisMonth = todayLocalDateStr().substring(0, 7);
     const first = attendance.reduce((m, a) => (a.attendance_date.substring(0, 7) < m ? a.attendance_date.substring(0, 7) : m), thisMonth);
     // At most the last 24 months, newest first.
     const [y, m] = thisMonth.split('-').map(Number);
     const floor = `${y - 2}-${String(m).padStart(2, '0')}`;
-    return salaryByMonth(hospitals, attendance, first < floor ? floor : first, thisMonth, holidayNameOn)
+    return salaryByMonth(hospitals, attendance, first < floor ? floor : first, thisMonth)
       .filter((r) => (selectedHospital === 'all' || r.hospitalId === selectedHospital) && (selectedMonth === 'all' || r.month === selectedMonth))
       .sort((a, b) => b.month.localeCompare(a.month));
-  }, [hospitals, attendance, holidayNameOn, selectedHospital, selectedMonth]);
+  }, [hospitals, attendance, selectedHospital, selectedMonth]);
 
   if (!hospitals.some((h) => h.is_government || h.pay_salary)) return null;
   const name = (id: string) => hospitals.find((h) => h.id === id)?.name || '—';
@@ -39,7 +38,7 @@ export default function SalaryTable({ hospitals, attendance, holidayNameOn, sele
         <h2 className="font-semibold text-slate-700">Salary</h2>
       </div>
       <p className="text-xs text-slate-400 mb-4">
-        Private hospitals: day salary = monthly salary ÷ days in the month. Leave other than week off is loss of pay; extra duty adds a day's salary.
+        Day salary = monthly salary ÷ days in the month. Government: only Loss-of-pay leave is deducted. Private: 1 week off a week is paid; other days off are loss of pay; a week worked all 7 days adds a day's pay.
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-slate-400 py-4 text-center">Add a monthly salary to a hospital (Hospitals → edit pay) to see it here.</p>
@@ -63,7 +62,7 @@ export default function SalaryTable({ hospitals, attendance, holidayNameOn, sele
                   <td className="px-3 py-2.5 text-slate-500">{name(r.hospitalId)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-slate-600">{formatCurrency(r.monthlySalary)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-rose-600">
-                    {isGov(r.hospitalId) ? <span className="text-slate-300">—</span> : r.lossOfPayDays ? `${r.lossOfPayDays} d (−${formatCurrency(Math.round(r.lossOfPayDays * r.daySalary))})` : <span className="text-slate-300">0</span>}
+                    {r.lossOfPayDays ? `${r.lossOfPayDays} d (−${formatCurrency(Math.round(r.lossOfPayDays * r.daySalary))})` : <span className="text-slate-300">0</span>}
                     {!isGov(r.hospitalId) && r.weekOffsTaken > r.weekOffsAllowed && (
                       <span className="block text-[10px] text-amber-600">{r.weekOffsTaken} week offs, {r.weekOffsAllowed} allowed</span>
                     )}

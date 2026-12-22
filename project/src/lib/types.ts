@@ -71,7 +71,7 @@ export interface Patient {
 // saved before this convention existed may still hold legacy free text
 // (e.g. "Sick", "Earned") — classifyLeave() in hospitalSummary.ts handles
 // both via substring fallback matching.
-export type LeaveTypeSlug = 'casual' | 'week_off' | 'medical' | 'el' | 'pdo' | 'col';
+export type LeaveTypeSlug = 'casual' | 'week_off' | 'medical' | 'el' | 'pdo' | 'col' | 'permitted' | 'lop';
 
 export interface Attendance {
   id: string;

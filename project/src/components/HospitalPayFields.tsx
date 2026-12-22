@@ -19,10 +19,10 @@ export default function HospitalPayFields({ value, onChange, isGovernment, idPre
     <div className="rounded-xl border border-slate-200 p-3 space-y-2">
       <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"><Wallet className="w-4 h-4 text-sky-500" /> How does this hospital pay you?</p>
       {isGovernment ? (
-        <p className="text-xs text-slate-500">Government hospital: monthly salary only. Leave doesn't cut pay; holiday duty earns COL.</p>
+        <p className="text-xs text-slate-500">Government hospital: monthly salary only. All leave is paid except Loss of pay; holiday duty earns COL.</p>
       ) : (
         <div className="divide-y divide-slate-100">
-          {toggle('salary', 'Monthly salary', 'Day salary = salary ÷ days in the month. Leave other than week off is loss of pay; extra duty adds a day.')}
+          {toggle('salary', 'Monthly salary', 'Day salary = salary ÷ days in the month. 1 week off a week is paid; any other day off is loss of pay. A week worked all 7 days adds a day\'s pay.')}
           {toggle('opFees', 'OP fees', 'Fees entered for OP / opinion patients and daily OP fees.')}
           {toggle('procedureFees', 'Procedure fees', 'Fees for surgeries and procedures.')}
         </div>

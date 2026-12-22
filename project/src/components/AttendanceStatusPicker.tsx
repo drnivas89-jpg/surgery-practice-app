@@ -153,6 +153,16 @@ export default function AttendanceStatusPicker({ value, onChange, colAvailableDa
               </button>
             ))}
           </div>
+          {isGovernment && holidayName && value.leaveType !== 'permitted' && (
+            <button type="button" onClick={() => set({ leaveType: 'permitted', compensatedWorkingDate: '' })} className="w-full text-left text-[11px] text-amber-800 bg-amber-50 rounded-lg px-2.5 py-2">
+              <strong>{holidayName}</strong> is a government holiday — tap to mark it as <strong>Permitted leave</strong>.
+            </button>
+          )}
+          <p className="text-[11px] text-slate-500">
+            {isGovernment
+              ? 'All leave is paid except Loss of pay. Casual leave: 12 a year. Week off: 1 a week.'
+              : 'Only Week off is paid here (1 a week). Any other day off is Loss of pay.'}
+          </p>
           {value.leaveType === 'col' && (
             colAvailableDates.length > 0 ? (
               <div>

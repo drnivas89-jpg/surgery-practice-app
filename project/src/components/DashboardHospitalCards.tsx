@@ -1,7 +1,7 @@
 import { Building2, CalendarDays, IndianRupee } from 'lucide-react';
 import type { HospitalSummary } from '@/lib/hospitalSummary';
 import { formatCurrency } from '@/lib/helpers';
-import type { LeaveQuotas } from '@/lib/leaveBalance';
+import { effectiveQuota, LeaveQuotas } from '@/lib/leaveBalance';
 
 interface Props {
   month: HospitalSummary[]; // this month, per hospital
@@ -106,9 +106,9 @@ export default function DashboardHospitalCards({ month, year, quotas, monthLabel
             </tr></thead>
             <tbody>
               {year.map((h) => {
-                const clQuota = quotas?.[h.hospital.id]?.cl;
+                const clQuota = effectiveQuota(h.hospital.is_government, quotas?.[h.hospital.id])?.cl;
                 const gov = !!h.hospital.is_government;
-                const other = h.leaveBreakdown.medical + h.leaveBreakdown.el + h.leaveBreakdown.pdo + h.leaveBreakdown.weekOff + h.leaveBreakdown.other;
+                const other = h.leaveBreakdown.medical + h.leaveBreakdown.el + h.leaveBreakdown.pdo + h.leaveBreakdown.weekOff + h.leaveBreakdown.permitted + h.leaveBreakdown.lop + h.leaveBreakdown.other;
                 return (
                   <tr key={h.hospital.id} className="border-b border-slate-50">
                     <td className={`${td} font-medium text-slate-700 max-w-[9rem] truncate`}>{h.hospital.name}</td>
@@ -116,13 +116,13 @@ export default function DashboardHospitalCards({ month, year, quotas, monthLabel
                     <td className={`${td} ${clQuota != null && clQuota - h.leaveBreakdown.cl < 0 ? 'text-rose-600' : ''}`}>{clQuota != null ? clQuota - h.leaveBreakdown.cl : <span className="text-slate-300" title="Set a yearly CL quota on the Hospitals page">—</span>}</td>
                     <td className={td}>{gov ? h.leaveBreakdown.col : <span className="text-slate-300">—</span>}</td>
                     <td className={`${td} ${gov && h.colAvailable > 0 ? 'text-emerald-700 font-semibold' : ''}`}>{gov ? h.colAvailable : <span className="text-slate-300">—</span>}</td>
-                    <td className={td} title={`Medical ${h.leaveBreakdown.medical} · EL ${h.leaveBreakdown.el} · PDO ${h.leaveBreakdown.pdo} · Week off ${h.leaveBreakdown.weekOff} · Other ${h.leaveBreakdown.other}`}>{other}</td>
+                    <td className={td} title={`Medical ${h.leaveBreakdown.medical} · EL ${h.leaveBreakdown.el} · PDO ${h.leaveBreakdown.pdo} · Week off ${h.leaveBreakdown.weekOff} · Permitted ${h.leaveBreakdown.permitted} · Loss of pay ${h.leaveBreakdown.lop} · Other ${h.leaveBreakdown.other}`}>{other}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className="text-[11px] text-slate-400 mt-2 px-2">Other leave = medical, EL, PDO, week offs and other leave. COL applies to government hospitals only.</p>
+          <p className="text-[11px] text-slate-400 mt-2 px-2">Other leave = medical, EL, PDO, week offs, permitted, loss of pay and other leave. COL applies to government hospitals only.</p>
         </Card>
       </div>
     </div>

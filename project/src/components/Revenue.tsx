@@ -6,7 +6,6 @@ import SalaryTable from './SalaryTable';
 import ExpensesPanel from './ExpensesPanel';
 import IncomeStatementPanel from './IncomeStatementPanel';
 import { payFlags, salaryByMonth } from '@/lib/salary';
-import { ColContext, EMPTY_COL_CONTEXT, fetchColContext } from '@/lib/holidays';
 import { formatCurrency, formatDate, todayLocalDateStr } from '@/lib/helpers';
 import { buildMonthlyFeeTally, sumFeeTally, formatMonth } from '@/lib/fees';
 import FinancialYearSummary from './FinancialYearSummary';
@@ -26,7 +25,6 @@ export default function Revenue() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [tds, setTds] = useState<TdsEntry[]>([]);
   const [phase2Ready, setPhase2Ready] = useState(true);
-  const [colContext, setColContext] = useState<ColContext>(EMPTY_COL_CONTEXT);
   const [loading, setLoading] = useState(true);
   const [selectedHospital, setSelectedHospital] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
@@ -86,7 +84,6 @@ export default function Revenue() {
     setPhase2Ready(!exErr);
     setExpenses(ex || []);
     setTds(td || []);
-    fetchColContext(h || []).then(setColContext).catch(() => {});
     setHospitals(h || []);
     setPatients(p || []);
     setPayments(pay || []);
@@ -429,13 +426,13 @@ export default function Revenue() {
         )}
       </div>
 
-      <SalaryTable hospitals={hospitals} attendance={attendance} holidayNameOn={colContext.holidayNameOn} selectedHospital={selectedHospital} selectedMonth={selectedMonth} />
+      <SalaryTable hospitals={hospitals} attendance={attendance} selectedHospital={selectedHospital} selectedMonth={selectedMonth} />
 
       <ExpensesPanel expenses={expenses} hospitals={hospitals} available={phase2Ready} selectedMonth={selectedMonth} onChanged={load} />
 
       <IncomeStatementPanel
         hospitals={hospitals} feeTally={feeTally} expenses={expenses} tds={tds} available={phase2Ready} onChanged={load}
-        salaries={salaryByMonth(hospitals, attendance, `${new Date().getFullYear() - 2}-04`, todayLocalDateStr().substring(0, 7), colContext.holidayNameOn)}
+        salaries={salaryByMonth(hospitals, attendance, `${new Date().getFullYear() - 2}-04`, todayLocalDateStr().substring(0, 7))}
       />
 
       <FinancialYearSummary tally={selectedHospital === 'all' ? feeTally : feeTally.filter((t) => t.hospitalId === selectedHospital)} hospitalName={hospitalName} />

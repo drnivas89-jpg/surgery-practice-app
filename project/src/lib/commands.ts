@@ -7,7 +7,7 @@
 //   "how many hernias this year"                    -> question (needs AI)
 // Anything not understood goes to AI when the doctor has set one up.
 
-export type LeaveSlug = 'casual' | 'medical' | 'el' | 'week_off' | 'pdo' | 'col';
+export type LeaveSlug = 'casual' | 'medical' | 'el' | 'week_off' | 'pdo' | 'col' | 'permitted' | 'lop';
 
 export interface DailyCommand {
   kind: 'daily';
@@ -62,6 +62,8 @@ const LEAVE: [RegExp, LeaveSlug][] = [
   [/\bweek ?off\b/, 'week_off'],
   [/\bpdo\b/, 'pdo'],
   [/\bcol\b/, 'col'],
+  [/\bpermitted\b/, 'permitted'],
+  [/\b(loss of pay|lop|unpaid)\b/, 'lop'],
 ];
 
 function dayOffset(t: string): number {
@@ -126,7 +128,7 @@ export function parseCommand(input: string): Command {
   d.procedureFees = num(t, /\bprocedure fees?\s*(?:of|is)?\s*(\d+(?:\.\d+)?)/);
   d.opFees = num(t.replace(/\bprocedure fees?\s*(?:of|is)?\s*\d+(?:\.\d+)?/, ''), /\b(?:op )?fees?\s*(?:billed|generated|of|is)?\s*(\d+(?:\.\d+)?)/);
   d.received = num(t, /\b(?:received|collected|got paid|paid)\s*(\d+(?:\.\d+)?)/);
-  if (/\bleave\b|\bweek ?off\b|\bpdo\b/.test(t)) {
+  if (/\bleave\b|\bweek ?off\b|\bpdo\b|\bloss of pay\b|\blop\b/.test(t)) {
     d.leave = (LEAVE.find(([re]) => re.test(t))?.[1]) || 'casual';
   }
   if (/\b24 ?(?:hours?|hrs?)\b|\bround the clock\b|\bnight duty\b/.test(t)) d.duty24 = true;

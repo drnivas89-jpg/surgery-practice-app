@@ -830,6 +830,7 @@ export default function Hospitals() {
                   hospitalId={hs.hospital.id}
                   attendance={attendance}
                   quota={userSettings.settings.leaveQuotas?.[hs.hospital.id]}
+                  isGovernment={!!hs.hospital.is_government}
                   available={userSettings.available}
                   onSave={(q) => userSettings.save({ ...userSettings.settings, leaveQuotas: { ...userSettings.settings.leaveQuotas, [hs.hospital.id]: q } })}
                 />
