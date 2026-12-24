@@ -11,6 +11,7 @@ updates reach the phone instantly. Phone-only features come from the native plug
 | WhatsApp / Gallery → **Share → Add to Case Photos** | `SEND` / `SEND_MULTIPLE` intent filters; files copied into the app's private cache |
 | Auto-mark faces, names, UHID, phone numbers | Google ML Kit face + text detection, **on the phone, offline** |
 | Evening "cases waiting for review" reminder | `@capacitor/local-notifications` |
+| Automatic hospital entry / exit times (v2.3) | `HospitalGeofencePlugin` + `GeofenceReceiver` — Google Play services geofencing; needs Location "Allow all the time". Times are kept on the phone until the app saves them; re-registered after a restart (`GeofenceBootReceiver`) |
 
 Rebuild the app only to change native code, permissions, icons or the version.
 
