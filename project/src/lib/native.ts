@@ -120,3 +120,22 @@ export async function scheduleClassReminders(classes: import('./classReminders')
     /* notifications unavailable — the Dashboard still lists upcoming classes */
   }
 }
+
+// ---------- Automatic hospital entry / exit (Android geofencing) ----------
+
+export interface GeofenceHospital { id: string; name: string; lat: number; lng: number; radius: number }
+interface HospitalGeofencePlugin {
+  status(): Promise<{ enabled: boolean; foreground: boolean; background: boolean; count: number; playServices: boolean }>;
+  requestForeground(): Promise<{ granted: boolean }>;
+  requestBackground(): Promise<{ granted: boolean }>;
+  setHospitals(o: { hospitals: GeofenceHospital[] }): Promise<{ registered: number }>;
+  disable(): Promise<void>;
+  takeEvents(): Promise<{ events: { hospitalId: string; type: 'enter' | 'exit'; time: number }[] }>;
+}
+export const HospitalGeofence = registerPlugin<HospitalGeofencePlugin>('HospitalGeofence');
+
+/** True when this Android app build has the entry / exit plugin (built after 24 Dec 2026). */
+export async function geofenceAvailable() {
+  if (!isNativeApp()) return false;
+  try { await HospitalGeofence.status(); return true; } catch { return false; }
+}

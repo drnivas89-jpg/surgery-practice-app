@@ -8,7 +8,7 @@ export const BACKUP_TABLES = [
   'hospitals', 'patients', 'surgeries', 'follow_ups', 'follow_up_visits', 'investigations', 'vitals',
   'payments', 'monthly_entries', 'revenue_transactions', 'attendance', 'gov_holidays',
   'classes', 'publications', 'surgery_types', 'consent_proformas', 'note_templates', 'user_settings',
-  'expenses', 'tds_entries', 'planned_surgeries',
+  'expenses', 'tds_entries', 'planned_surgeries', 'hospital_visits',
 ] as const;
 
 export const LAST_BACKUP_KEY = 'lastBackupDate';

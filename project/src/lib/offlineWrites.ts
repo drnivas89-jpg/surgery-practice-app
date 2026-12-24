@@ -24,16 +24,16 @@ export interface QueuedWrite {
 const ROW_TABLES = new Set([
   'patients', 'surgeries', 'follow_ups', 'follow_up_visits', 'investigations', 'vitals', 'payments', 'monthly_entries',
   'revenue_transactions', 'attendance', 'classes', 'publications', 'expenses', 'tds_entries', 'planned_surgeries',
-  'consent_proformas', 'note_templates', 'gov_holidays', 'hospitals', 'surgery_types', 'case_photos', 'recycle_bin',
+  'consent_proformas', 'note_templates', 'gov_holidays', 'hospitals', 'surgery_types', 'case_photos', 'recycle_bin', 'hospital_visits',
 ]);
 /** Tables whose user_id is the signed-in doctor (so offline screens see their own rows). */
 const USER_TABLES = new Set(['patients', 'surgeries', 'follow_ups', 'follow_up_visits', 'investigations', 'vitals', 'payments', 'monthly_entries',
-  'revenue_transactions', 'attendance', 'classes', 'publications', 'expenses', 'tds_entries', 'planned_surgeries', 'gov_holidays', 'surgery_types', 'hospitals']);
+  'revenue_transactions', 'attendance', 'classes', 'publications', 'expenses', 'tds_entries', 'planned_surgeries', 'gov_holidays', 'surgery_types', 'hospitals', 'hospital_visits']);
 const LABELS: Record<string, string> = {
   patients: 'patient', surgeries: 'surgery', follow_ups: 'pathology report', follow_up_visits: 'follow-up visit', investigations: 'investigation',
   vitals: 'vitals', payments: 'payment', monthly_entries: 'daily entry', revenue_transactions: 'transaction', attendance: 'attendance',
   classes: 'class', publications: 'publication', expenses: 'expense', tds_entries: 'TDS entry', planned_surgeries: 'planned surgery',
-  hospitals: 'hospital', recycle_bin: 'delete', user_settings: 'settings',
+  hospitals: 'hospital', hospital_visits: 'entry / exit time', recycle_bin: 'delete', user_settings: 'settings',
 };
 
 export const OFFLINE_WRITES_EVENT = 'offline-writes-changed';

@@ -13,6 +13,10 @@ export interface Hospital {
   pay_procedure_fees?: boolean;
   /** 0 = Sunday … 6 = Saturday. Private hospitals only; default Sunday. */
   weekly_off_day?: number | null;
+  // Optional: absent until the 20261224 migration has been applied.
+  latitude?: number | null;
+  longitude?: number | null;
+  geofence_radius_m?: number | null;
   created_at: string;
 }
 
@@ -339,5 +343,18 @@ export interface PlannedSurgery {
   checklist: Partial<Record<PreopKey, boolean>>;
   notes: string;
   status: 'planned' | 'done' | 'cancelled';
+  created_at: string;
+}
+
+/** One stay at a hospital (entry → exit). exited_at is null while still there. */
+export interface HospitalVisit {
+  id: string;
+  user_id: string;
+  hospital_id: string;
+  entered_at: string;
+  exited_at: string | null;
+  source: 'auto' | 'manual';
+  verified: boolean;
+  notes: string;
   created_at: string;
 }

@@ -26,6 +26,7 @@ import ClassCalendar from './ClassCalendar';
 import ProcedureCountsInput from './ProcedureCountsInput';
 import HospitalPayFields from './HospitalPayFields';
 import HospitalCalendar from './HospitalCalendar';
+import HospitalLocationModal from './HospitalLocationModal';
 import { NAV_EVENT, NEW_PATIENT_PRESET_KEY, OPEN_NEW_PATIENT_KEY, takeNavPayload, takeNavRequest } from '@/lib/navigation';
 import type { WizardPreset } from './PatientRegistrationWizard';
 import { earlierPptsForTopic } from '@/lib/pptMatch';
@@ -56,6 +57,7 @@ export default function Hospitals() {
   const [name, setName] = useState('');
   const [isGovernment, setIsGovernment] = useState(false);
   const [payForm, setPayForm] = useState<PayForm>(DEFAULT_PAY_FORM);
+  const [locationHospital, setLocationHospital] = useState<Hospital | null>(null);
   const [wizardPreset, setWizardPreset] = useState<WizardPreset | null>(null);
   const [calendarHospital, setCalendarHospital] = useState<Hospital | null>(null);
   const [payEdit, setPayEdit] = useState<{ hospital: Hospital; form: PayForm; error: string | null } | null>(null);
@@ -778,6 +780,13 @@ export default function Hospitals() {
                       Calendar
                     </button>
                     <button
+                      onClick={() => setLocationHospital(hs.hospital)}
+                      className={`text-[11px] font-semibold px-2 py-1 rounded-full transition ${hs.hospital.latitude != null ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                      title={hs.hospital.latitude != null ? 'Location set — for Check in and entry / exit times' : 'Set location for Check in and entry / exit times'}
+                    >
+                      {hs.hospital.latitude != null ? 'Located' : 'Location'}
+                    </button>
+                    <button
                       onClick={() => setPayEdit({ hospital: hs.hospital, form: payFormFromHospital(hs.hospital), error: null })}
                       className="text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-50 text-sky-700 hover:bg-sky-100 transition"
                       title="How this hospital pays you"
@@ -931,6 +940,10 @@ export default function Hospitals() {
       {calendarHospital && user && (
         <HospitalCalendar hospital={calendarHospital} hospitals={hospitals} attendance={attendance} entries={entries} colContext={colContext}
           userId={user.id} onClose={() => setCalendarHospital(null)} onSaved={load} />
+      )}
+
+      {locationHospital && user && (
+        <HospitalLocationModal hospital={locationHospital} userId={user.id} onClose={() => setLocationHospital(null)} onSaved={load} />
       )}
 
       {payEdit && (

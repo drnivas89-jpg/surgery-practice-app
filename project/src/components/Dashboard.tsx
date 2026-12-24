@@ -20,6 +20,7 @@ import { extraWeekOffs } from '@/lib/leaveRules';
 import { OPEN_NEW_PATIENT_KEY } from '@/lib/navigation';
 import DashboardHospitalCards from './DashboardHospitalCards';
 import MonthlySummaryCard from './MonthlySummaryCard';
+import EntryLogCard from './EntryLog';
 import { previousMonth, showMonthlySummary } from '@/lib/monthlySummary';
 import {
   UserPlus, CalendarClock, CalendarDays,
@@ -297,6 +298,10 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           </button>
         )}
       </div>
+
+      {user && (
+        <EntryLogCard hospitals={hospitals} userId={user.id} onChanged={() => setReloadKey((k) => k + 1)} onSetLocations={() => onNavigate('hospitals')} />
+      )}
 
       {alerts.length > 0 && (
         <div className="space-y-2" role="status" aria-label="Alerts">

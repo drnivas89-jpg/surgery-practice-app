@@ -51,6 +51,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Hospital entry / exit times: Android tells the app when the phone enters or leaves a hospital area -->
+        <receiver android:name=".GeofenceReceiver" android:exported="false" />
+        <receiver android:name=".GeofenceBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -69,5 +78,11 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Evening "cases waiting for review" reminder -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Hospital entry / exit times (only times are stored, never a location trail) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

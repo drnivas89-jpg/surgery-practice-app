@@ -13,6 +13,7 @@ import AiSettingsModal from './AiSettingsModal';
 import UndoToast from './UndoToast';
 import { useOfflineWrites } from '@/lib/offlineSync';
 import { OPEN_ASSISTANT_EVENT } from '@/lib/navigation';
+import { syncGeofences } from '@/lib/geofenceSync';
 
 export type View = 'dashboard' | 'patients' | 'hospitals' | 'revenue' | 'reports' | 'consent' | 'logbook' | 'col' | 'sharing' | 'publications' | 'photos' | 'planned';
 
@@ -194,6 +195,15 @@ export default function Layout({ current, onNavigate, onOpenPatient, children }:
     if (!user) return;
     const t = window.setTimeout(() => { maybeRunAutoBackup(user.id).catch(() => { /* status recorded for the Dashboard */ }); }, 15000);
     return () => window.clearTimeout(t);
+  }, [user]);
+
+  // Android app: save hospital entry / exit times the phone noted, on open and whenever the app comes back.
+  useEffect(() => {
+    if (!user) return;
+    const run = () => { if (document.visibilityState === 'visible') syncGeofences(user.id); };
+    const t = window.setTimeout(run, 3000);
+    document.addEventListener('visibilitychange', run);
+    return () => { window.clearTimeout(t); document.removeEventListener('visibilitychange', run); };
   }, [user]);
 
   useEffect(() => {
