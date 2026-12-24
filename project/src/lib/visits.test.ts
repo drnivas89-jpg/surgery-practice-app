@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { distanceM, hospitalAt, parseLatLng, planVisits } from './visits';
+import { distanceM, hospitalAt, parseLatLng, planVisits, timeFromMinutes } from './visits';
+import { parseCommand } from './commands';
 
 const t = (hhmm: string, day = '2026-12-24') => Date.parse(`${day}T${hhmm}:00Z`);
 
@@ -40,5 +41,18 @@ describe('entry / exit log', () => {
     const ops = planVisits([{ hospitalId: 'a', type: 'enter', time: t('12:08') }],
       [{ id: 'v1', hospital_id: 'a', entered_at: '2026-12-24T03:00:00Z', exited_at: '2026-12-24T12:00:00Z' }]);
     expect(ops).toEqual({ insert: [], close: [], reopen: ['v1'] });
+  });
+
+  it('understands spoken entry / exit', () => {
+    expect(parseCommand('Check in at GH')).toEqual({ kind: 'visit', action: 'in', hospitalHint: 'gh', minutes: undefined });
+    expect(parseCommand('reached city care at 9:30 am')).toMatchObject({ kind: 'visit', action: 'in', hospitalHint: 'city care', minutes: 570 });
+    expect(parseCommand('checked out at 5 pm')).toMatchObject({ kind: 'visit', action: 'out', minutes: 1020 });
+    expect(parseCommand('leaving now')).toMatchObject({ kind: 'visit', action: 'out' });
+    expect(parseCommand('12 OP, 2 major')).toMatchObject({ kind: 'daily', op: 12 });
+  });
+  it('puts a spoken time that is still ahead on the previous day', () => {
+    const now = new Date(2026, 11, 24, 1, 0);
+    expect(new Date(timeFromMinutes(21 * 60, now)).getDate()).toBe(23);
+    expect(new Date(timeFromMinutes(30, now)).getDate()).toBe(24);
   });
 });

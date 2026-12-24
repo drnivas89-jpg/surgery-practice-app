@@ -134,16 +134,17 @@ export async function openVisit(): Promise<HospitalVisit | null> {
   return (data?.[0] as HospitalVisit) || null;
 }
 
-export async function checkIn(userId: string, hospitalId: string, verified: boolean) {
-  const entered_at = new Date().toISOString();
+export async function checkIn(userId: string, hospitalId: string, verified: boolean, at?: string) {
+  const entered_at = at || new Date().toISOString();
   const { error } = await supabase.from('hospital_visits').insert({ hospital_id: hospitalId, entered_at, source: 'manual', verified });
   if (error) return error.message.includes('hospital_visits') ? 'Entry log needs the latest database update.' : error.message;
   await markDutyOn(userId, hospitalId, entered_at);
   return null;
 }
 
-export async function checkOut(visit: HospitalVisit) {
-  const { error } = await supabase.from('hospital_visits').update({ exited_at: new Date().toISOString() }).eq('id', visit.id);
+export async function checkOut(visit: Pick<HospitalVisit, 'id' | 'entered_at'>, at?: string) {
+  const exited_at = at && at > visit.entered_at ? at : new Date().toISOString();
+  const { error } = await supabase.from('hospital_visits').update({ exited_at }).eq('id', visit.id);
   return error ? error.message : null;
 }
 
@@ -162,4 +163,11 @@ export async function applyGeofenceEvents(userId: string, events: GeofenceEvent[
   for (const c of ops.close) await supabase.from('hospital_visits').update({ exited_at: c.exited_at }).eq('id', c.id);
   for (const id of ops.reopen) await supabase.from('hospital_visits').update({ exited_at: null }).eq('id', id);
   return { added: ops.insert.length };
+}
+
+/** A spoken time ("at 9 am") as a moment: today, or yesterday if that is still ahead of now. */
+export function timeFromMinutes(minutes: number, now = new Date()): string {
+  const d = new Date(now); d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (d.getTime() > now.getTime() + 5 * 60_000) d.setDate(d.getDate() - 1);
+  return d.toISOString();
 }

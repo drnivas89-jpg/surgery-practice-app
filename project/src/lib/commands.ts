@@ -4,6 +4,7 @@
 //   "casual leave tomorrow"                         -> leave
 //   "OP Ramesh 45 male right inguinal hernia fees 300 review in 2 weeks" -> new patient
 //   "open Ramesh" / "find 07/12/2026"               -> search
+//   "check in at GH" / "reached GH at 9 am" / "check out" -> entry / exit time
 //   "how many hernias this year"                    -> question (needs AI)
 // Anything not understood goes to AI when the doctor has set one up.
 
@@ -26,9 +27,17 @@ export interface PatientCommand {
   name?: string; age?: number; sex?: 'male' | 'female' | 'other'; mobile?: string;
   diagnosis?: string; fees?: number; followUpDays?: number; hospitalHint?: string;
 }
+export interface VisitCommand {
+  kind: 'visit';
+  action: 'in' | 'out';
+  hospitalHint?: string;
+  /** Minutes after midnight, when a time was said ("at 9:30 am"). */
+  minutes?: number;
+}
 export type Command =
   | DailyCommand
   | PatientCommand
+  | VisitCommand
   | { kind: 'search'; query: string }
   | { kind: 'question'; text: string }
   | { kind: 'unknown'; text: string };
@@ -74,8 +83,19 @@ function dayOffset(t: string): number {
 
 function hospitalHint(t: string): string | undefined {
   const m = t.match(/\b(?:at|in)\s+([a-z][a-z .&'-]*?)(?=\s+\d|\s*,|\s+(?:today|yesterday|tomorrow|op|ip|fees?|24|regular|extra|duty|casual|leave)\b|$)/);
-  const h = m?.[1]?.trim();
+  const h = m?.[1]?.trim().replace(/\s+(?:at|by|around|on)$/, '');
   return h && !/^(the|a|morning|evening|night)$/.test(h) ? h : undefined;
+}
+
+/** "at 9:30", "9.30 pm", "at 9 am", "at 17:45" → minutes after midnight. */
+export function spokenTime(t: string): number | undefined {
+  const m = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.?|p\.m\.?)(?=\s|$)/) || t.match(/\bat\s+(\d{1,2})[:.](\d{2})\b()/);
+  if (!m) return undefined;
+  let h = Number(m[1]); const min = Number(m[2] || 0);
+  const ap = (m[3] || '').replace(/\./g, '');
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  return h < 24 && min < 60 ? h * 60 + min : undefined;
 }
 
 function followUpDays(t: string): number | undefined {
@@ -92,6 +112,13 @@ export function parseCommand(input: string): Command {
   // Questions about the doctor's own data
   if (/^(how many|how much|which|what|total|show me how|did i|when did)\b/.test(t) || /\?$/.test(raw)) {
     return { kind: 'question', text: raw };
+  }
+
+  // Entry / exit: "check in at GH", "reached GH at 9 am", "check out", "leaving now"
+  const visitIn = /^(?:i )?(?:check(?:ed)? ?in|clock(?:ed)? ?in|reached|arrived|entered|entry|came to|in at)\b/.test(t);
+  const visitOut = /^(?:i )?(?:check(?:ed)? ?out|clock(?:ed)? ?out|leaving|left|exit(?:ed)?|going home|done for the day)\b/.test(t);
+  if (visitIn || visitOut) {
+    return { kind: 'visit', action: visitIn ? 'in' : 'out', hospitalHint: hospitalHint(t.replace(/^(?:i )?(?:(?:check|clock)(?:ed)? ?(?:in|out)|entry|exit(?:ed)?)\s*/, '').replace(/^(?:i )?(?:reached|arrived(?: at)?|entered|came to|left)\s+(?=[a-z])/, 'at ')), minutes: spokenTime(t) };
   }
 
   // Search / open a patient

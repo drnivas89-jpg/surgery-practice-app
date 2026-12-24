@@ -3,7 +3,9 @@ import { Camera, Loader2, MessageSquareText, Send, Sparkles, X } from 'lucide-re
 import { supabase } from '@/lib/supabase';
 import { Attendance, Hospital } from '@/lib/types';
 import { formatCurrency, todayLocalDateStr } from '@/lib/helpers';
-import { Command, DailyCommand, matchHospital, parseCommand, PatientCommand } from '@/lib/commands';
+import { Command, DailyCommand, matchHospital, parseCommand, PatientCommand, VisitCommand } from '@/lib/commands';
+import { checkIn, checkOut, currentPosition, hospitalAt, openVisit, timeFromMinutes } from '@/lib/visits';
+import { VISITS_EVENT } from '@/lib/geofenceSync';
 import { aiReady, AI_EVENT, askJson, loadAi } from '@/lib/ai';
 import { interpretWithAi, readSlipText, readSlipWithAi } from '@/lib/interpret';
 import { Answer, answerQuery, DataQuery, queryPrompt } from '@/lib/askData';
@@ -20,6 +22,8 @@ const EXAMPLES = [
   '12 OP, 2 major, 1 endoscopy, fees 5000',
   '24 hour duty at GH',
   'Casual leave tomorrow',
+  'Check in at GH',
+  'Check out at 5 pm',
   'OP Ramesh 45 male right inguinal hernia fees 300 review in 2 weeks',
   'Open Ramesh',
   'How many hernias did I do this year?',
@@ -34,6 +38,7 @@ export default function AssistantSheet({ userId, onClose, onNavigate, onSearch }
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [ai, setAi] = useState(() => loadAi(userId));
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
@@ -83,6 +88,41 @@ export default function AssistantSheet({ userId, onClose, onNavigate, onSearch }
     onClose();
   };
 
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+  // "Check in at GH" / "reached GH at 9 am" / "check out"
+  const doVisit = async (c: VisitCommand) => {
+    const at = c.minutes != null ? timeFromMinutes(c.minutes) : undefined;
+    const open = await openVisit();
+    const nameOf = (id: string) => hospitals.find((h) => h.id === id)?.name || 'hospital';
+    if (c.action === 'out') {
+      if (!open) { setError('You are not checked in anywhere.'); return; }
+      const err = await checkOut(open, at);
+      if (err) { setError(err); return; }
+      setDone(`Checked out of ${nameOf(open.hospital_id)} at ${clock(at && at > open.entered_at ? at : new Date().toISOString())}.`);
+      window.dispatchEvent(new Event(VISITS_EVENT));
+      return;
+    }
+    const named = matchHospital(c.hospitalHint, hospitals);
+    let hospital = named; let verified = false;
+    if (!at) {
+      setBusy('Finding you…');
+      try {
+        const where = hospitalAt(await currentPosition(), hospitals);
+        if (where?.inside && (!named || named.id === where.hospital.id)) { hospital = where.hospital; verified = true; }
+      } catch { /* no location: use the hospital that was said */ }
+    }
+    if (!hospital) { setError(c.hospitalHint ? `No hospital matches "${c.hospitalHint}".` : 'Which hospital? Say for example "check in at GH".'); return; }
+    if (open && open.hospital_id === hospital.id) { setDone(`Already checked in at ${hospital.name} since ${clock(open.entered_at)}.`); return; }
+    const when = at || new Date().toISOString();
+    if (open) await checkOut(open, when);
+    const err = await checkIn(userId, hospital.id, verified, at);
+    if (err) { setError(err); return; }
+    setDone(`Checked in at ${hospital.name} · ${clock(when)}${verified ? '' : ' (location not checked)'} — duty marked for the day.`);
+    window.dispatchEvent(new Event(VISITS_EVENT));
+    window.dispatchEvent(new Event(NAV_EVENT));
+  };
+
   const ask = async (question: string) => {
     if (!aiReady(ai)) { setError('Questions about your numbers need AI — tap “AI settings” to add your Gemini or Claude key.'); return; }
     setBusy('Working it out…');
@@ -101,6 +141,7 @@ export default function AssistantSheet({ userId, onClose, onNavigate, onSearch }
   const act = async (c: Command, original: string) => {
     if (c.kind === 'daily') return openDaily(c);
     if (c.kind === 'patient') return openPatient(c);
+    if (c.kind === 'visit') return doVisit(c);
     if (c.kind === 'search') { onSearch(c.query); onClose(); return; }
     if (c.kind === 'question') return ask(c.text || original);
     setError('Not understood. Try one of the examples below' + (aiReady(ai) ? '.' : ', or turn on AI for free-form and Tamil sentences.'));
@@ -109,7 +150,7 @@ export default function AssistantSheet({ userId, onClose, onNavigate, onSearch }
   const run = async (input = text) => {
     const t = input.trim();
     if (!t) return;
-    setError(null); setAnswer(null);
+    setError(null); setAnswer(null); setDone(null);
     try {
       let c = parseCommand(t);
       if (c.kind === 'unknown' && aiReady(ai)) { setBusy('Reading…'); c = await interpretWithAi(ai, t); }
@@ -184,6 +225,7 @@ export default function AssistantSheet({ userId, onClose, onNavigate, onSearch }
         </form>
 
         {error && <p className="text-sm text-rose-600 bg-rose-50 rounded-lg p-3">{error}</p>}
+        {done && <p className="text-sm text-emerald-800 bg-emerald-50 rounded-lg p-3">{done}</p>}
 
         {answer && (
           <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">

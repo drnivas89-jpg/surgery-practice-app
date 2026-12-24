@@ -8,6 +8,8 @@ const SHAPES = `Return exactly one of these JSON shapes:
 {"kind":"daily","dayOffset":0,"hospitalHint":null,"op":null,"opinion":null,"major":null,"minor":null,"bedside":null,"endoscopy":null,"opFees":null,"procedureFees":null,"received":null,"leave":null,"duty24":null,"extraDuty":null}
   (dayOffset -1 yesterday, 1 tomorrow; leave one of casual, medical, el, week_off, pdo, col)
 {"kind":"patient","patientType":"op|ip|opinion|null","name":null,"age":null,"sex":"male|female|other|null","mobile":null,"diagnosis":null,"fees":null,"followUpDays":null,"hospitalHint":null}
+{"kind":"visit","action":"in|out","hospitalHint":null,"minutes":null}
+  (arriving at / leaving a hospital; minutes = time said, as minutes after midnight, else null)
 {"kind":"search","query":"..."}
 {"kind":"question","text":"..."}
 {"kind":"unknown","text":"..."}
